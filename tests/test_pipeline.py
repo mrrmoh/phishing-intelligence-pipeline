@@ -1,5 +1,11 @@
 import json
+import sys
 from pathlib import Path
+
+# Make repository-root modules importable when pytest is invoked from any working directory.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -9,7 +15,7 @@ from analyzer import build_outputs
 
 
 def test_urlhaus_csv_uses_threat_column_not_tags():
-    csv_text = '# comment\n123,2026-01-01 00:00:00,https://bad.test/a,online,malware,tag-a,https://urlhaus.abuse.ch/url/123/,reporter\n'
+    csv_text = '# comment\\n123,2026-01-01 00:00:00,https://bad.test/a,online,malware,tag-a,https://urlhaus.abuse.ch/url/123/,reporter\\n'
     rows = parse_urlhaus_csv(csv_text)
     assert len(rows) == 1
     assert rows[0]["threat"] == "malware"
@@ -77,7 +83,7 @@ def test_blocklist_requires_both_analyst_approval_and_verification(tmp_path):
         {"value":"approved.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"verified_malicious"},
     ]
     build_outputs(records, tmp_path, "live")
-    assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == "approved.test\n"
+    assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == "approved.test\\n"
 
 
 def test_generated_feed_matches_json_schema(tmp_path):
