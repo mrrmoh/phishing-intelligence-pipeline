@@ -1,0 +1,10 @@
+{
+  "dataset_name": "Synthetic demonstration dataset",
+  "data_origin": "sample",
+  "description": "Reserved documentation domains and IP ranges only; not threat intelligence.",
+  "records": [
+    {"type": "url", "value": "https://login-example.test/account", "source": {"name": "Synthetic demonstration dataset", "url": null}, "first_seen": null},
+    {"type": "domain", "value": "verify-example.test", "source": {"name": "Synthetic demonstration dataset", "url": null}, "first_seen": null},
+    {"type": "ip", "value": "192.0.2.10", "source": {"name": "Synthetic demonstration dataset", "url": null}, "first_seen": null}
+  ]
+}
