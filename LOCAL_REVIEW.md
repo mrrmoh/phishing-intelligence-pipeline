@@ -1,27 +1,35 @@
-# Local implementation review
+# Implementation and verification review
 
-## Scope
-This replacement project was prepared locally from the repository files inspected during this conversation. It is proposed on a feature branch for review and has not been merged into the default branch.
+## Repository status
+- The hardening baseline was merged into `main` by pull request #1.
+- The merged main-branch commit passed GitHub Actions run #24.
+- This document describes the current implementation and its verified scope.
 
 ## Implemented
-- Explicit sample/live modes with no silent fallback.
-- URLhaus CSV field mapping: dateadded=row[1], URL=row[2], threat=row[4]; tags are not mislabelled as threat.
-- URL/domain/IP validation, URL normalisation and deduplication.
-- Provenance-preserving IOC schema v1.0.0.
-- Separate observed feed, blocklist candidates and approved blocklist.
-- Approved blocklist output requires both analyst_status=approved and status=verified_malicious.
-- CI runs tests and the sample pipeline without swallowing failures.
-- Synthetic sample records use reserved .test domains and documentation IP space.
+- Explicit sample/live collection modes; live failures do not silently fall back.
+- URLhaus CSV mapping: dateadded=row[1], URL=row[2], threat=row[4], tags=row[5].
+- URL, domain and IP processing, normalisation and deduplication.
+- Provenance-labelled IOC feed and JSON Schema v1.0.0.
+- Separate observed feed, analyst candidates and approved blocklist.
+- Approved blocklist requires both analyst_status=approved and status=verified_malicious.
+- CI installs development dependencies, runs pytest, executes sample mode and uploads artifacts.
+- Synthetic examples use reserved .test domains and documentation IP space.
 
-## Deliberate limitations
-- Live collection was not executed; it requires network access and should be validated against the current upstream URLhaus feed before release.
-- No risk score or confidence is assigned. A defensible scoring model needs documented evidence and calibration.
-- Brand detection is a weak host-string heuristic and only sets suspected_brand; it is not verification.
-- Analyst approval is represented in record fields; a production review workflow would need authenticated audit trails.
-- JSON Schema date-time format validation is performed in tests using a format checker.
+## Verification evidence
+- GitHub Actions run #23 passed for feature commit f2ab672cd412baf35e9cadd63c19c301f56c0d47.
+- GitHub Actions run #24 passed on main merge commit 4ce1d6329ca88e9bcc85ea6b262a0d4c18f117b7.
+- Run #24 completed dependency installation, test execution, sample pipeline and artifact upload.
+- The current CI suite contains 10 tests.
 
-## Verification
-- Automated tests: 9 passed in the local review environment.
-- Sample pipeline: completed successfully and produced three synthetic IOCs.
-- Live URLhaus collection, Windows execution and GitHub Actions have not yet been verified.
-- A targeted text scan found no obvious hard-coded GitHub tokens, private keys or populated URLhaus credentials; this is not a complete secret or security audit.
+## Known limitations
+- CI validates sample mode only; it does not prove that live URLhaus collection works.
+- No calibrated risk score or confidence is emitted.
+- Brand-name matching is a weak heuristic and is not evidence of maliciousness.
+- Analyst approval fields are not backed by an authenticated review workflow or tamper-evident audit trail.
+- Domain validation is basic and should be strengthened before relying on the feed in automated controls.
+- GitHub Actions are version-tagged rather than pinned to immutable commit SHAs.
+- Main branch protection is currently disabled.
+- No complete independent secret scan, dependency audit, penetration test, or Windows validation has been completed.
+
+## Safe-use guidance
+Treat all collected indicators as unverified observations until independently reviewed. Do not deploy generated blocklists directly to production. Live-source availability, source terms, and data quality must be checked before operational use.
