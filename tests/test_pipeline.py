@@ -109,3 +109,29 @@ def test_enrichment_preserves_source_threat_label():
     assert not rejected
     enriched = enrich_records(clean)
     assert enriched[0]["threat"] == "malware_download"
+
+
+def test_domain_validation_rejects_malformed_labels_and_ip_literals():
+    records = [
+        {"type": "domain", "value": "-bad.example", "source": {"name": "x"}, "data_origin": "sample"},
+        {"type": "domain", "value": "bad..example", "source": {"name": "x"}, "data_origin": "sample"},
+        {"type": "domain", "value": "192.0.2.1", "source": {"name": "x"}, "data_origin": "sample"},
+        {"type": "domain", "value": "bad_name.example", "source": {"name": "x"}, "data_origin": "sample"},
+    ]
+    clean, rejected = process_records(records)
+    assert clean == []
+    assert len(rejected) == len(records)
+
+
+def test_domain_validation_accepts_idna_and_normalises_case():
+    records = [{"type": "domain", "value": "BÜCHER.Example.", "source": {"name": "x"}, "data_origin": "sample"}]
+    clean, rejected = process_records(records)
+    assert not rejected
+    assert clean[0]["value"] == "xn--bcher-kva.example"
+
+
+def test_ipv6_url_is_preserved_with_brackets():
+    records = [{"type": "url", "value": "https://[2001:db8::1]:8443/path", "source": {"name": "x"}, "data_origin": "sample"}]
+    clean, rejected = process_records(records)
+    assert not rejected
+    assert clean[0]["value"] == "https://[2001:db8::1]:8443/path"
