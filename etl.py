@@ -121,6 +121,7 @@ def enrich_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "id": f"ioc-{index:06d}",
             "type": item["type"],
             "value": item["value"],
+            "threat": item.get("threat"),
             "source": item["source"],
             "data_origin": item["data_origin"],
             "first_seen": item.get("first_seen"),
