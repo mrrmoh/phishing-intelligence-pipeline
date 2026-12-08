@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/ioc-feed-1.0.0.json",
+  "title": "Phishing Intelligence IOC Feed",
+  "type": "object",
+  "required": ["schema_version", "feed_metadata", "iocs"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "feed_metadata": {
+      "type": "object",
+      "required": ["feed_name", "generated_at", "data_origin", "record_count"],
+      "properties": {
+        "feed_name": {"type": "string"},
+        "generated_at": {"type": "string", "format": "date-time"},
+        "data_origin": {"enum": ["sample", "live"]},
+        "record_count": {"type": "integer", "minimum": 0},
+        "description": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "iocs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "value", "source", "data_origin", "collected_at", "status", "analyst_status", "risk_factors"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "type": {"enum": ["url", "domain", "ip"]},
+          "value": {"type": "string", "minLength": 1},
+          "threat": {"type": ["string", "null"]},
+          "source": {
+            "type": "object",
+            "required": ["name", "url"],
+            "properties": {
+              "name": {"type": "string"},
+              "url": {"type": ["string", "null"], "format": "uri"}
+            },
+            "additionalProperties": false
+          },
+          "data_origin": {"enum": ["sample", "live"]},
+          "first_seen": {"type": ["string", "null"]},
+          "last_seen": {"type": ["string", "null"]},
+          "collected_at": {"type": "string", "format": "date-time"},
+          "suspected_brand": {"type": ["string", "null"]},
+          "risk_score": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+          "confidence": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+          "risk_factors": {"type": "array", "items": {"type": "string"}},
+          "status": {"enum": ["unverified", "verified_malicious", "benign", "unknown"]},
+          "analyst_status": {"enum": ["pending_review", "candidate", "approved", "rejected"]}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
