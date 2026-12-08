@@ -27,6 +27,7 @@
           "id": {"type": "string", "minLength": 1},
           "type": {"enum": ["url", "domain", "ip"]},
           "value": {"type": "string", "minLength": 1},
+          "threat": {"type": ["string", "null"]},
           "source": {
             "type": "object",
             "required": ["name", "url"],
