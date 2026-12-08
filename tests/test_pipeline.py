@@ -96,3 +96,16 @@ def test_generated_feed_matches_json_schema(tmp_path):
     feed = json.loads((tmp_path / "ioc_feed.json").read_text(encoding="utf-8"))
     schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "ioc-feed.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(feed)
+
+
+def test_enrichment_preserves_source_threat_label():
+    clean, rejected = process_records([{
+        "type": "url", "value": "https://example.test/path",
+        "threat": "malware_download",
+        "source": {"name": "URLhaus", "url": "https://urlhaus.abuse.ch/"},
+        "data_origin": "live",
+        "collected_at": "2026-01-01T00:00:00+00:00"
+    }])
+    assert not rejected
+    enriched = enrich_records(clean)
+    assert enriched[0]["threat"] == "malware_download"
