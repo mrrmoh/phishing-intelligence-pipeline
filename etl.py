@@ -16,6 +16,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _normalise_domain(value: str) -> str:
+    host = value.strip().rstrip(".")
+    if not host or len(host) > 253 or any(ch in host for ch in "/:@\\\\"):
+        raise ValidationError(f"Invalid domain: {value!r}")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValidationError(f"Invalid domain: {value!r}") from exc
+    # A domain IOC must be a DNS name, not an IP literal or a single-label hostname.
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValidationError(f"IP address supplied as a domain: {value!r}")
+    labels = host.split(".")
+    if len(labels) < 2 or any(
+        not label or len(label) > 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    ):
+        raise ValidationError(f"Invalid domain: {value!r}")
+    return host
+
+
 def _normalise_record(record: dict[str, Any]) -> dict[str, Any]:
     value = str(record.get("value", "")).strip()
     ioc_type = str(record.get("type", "")).lower()
@@ -29,24 +54,20 @@ def _normalise_record(record: dict[str, Any]) -> dict[str, Any]:
         if parsed.username or parsed.password:
             raise ValidationError("URLs containing embedded credentials are not accepted")
         try:
-            host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
-            _ = parsed.port
+            raw_host = parsed.hostname
+            try:
+                host = str(ipaddress.ip_address(raw_host))
+            except ValueError:
+                host = _normalise_domain(raw_host)
+            port = parsed.port
         except (UnicodeError, ValueError) as exc:
             raise ValidationError(f"Invalid URL host or port: {value!r}") from exc
-        netloc = host
-        if parsed.port:
-            netloc = f"{host}:{parsed.port}"
+        if ":" in host:  # IPv6 literals must remain bracketed in a URL authority.
+            host = f"[{host}]"
+        netloc = f"{host}:{port}" if port is not None else host
         value = urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
     elif ioc_type == "domain":
-        host = value.lower().rstrip(".")
-        if "/" in host or ":" in host or " " in host:
-            raise ValidationError(f"Invalid domain: {value!r}")
-        try:
-            value = host.encode("idna").decode("ascii")
-        except UnicodeError as exc:
-            raise ValidationError(f"Invalid domain: {value!r}") from exc
-        if "." not in value or len(value) > 253:
-            raise ValidationError(f"Invalid domain: {value!r}")
+        value = _normalise_domain(value)
     elif ioc_type == "ip":
         try:
             value = str(ipaddress.ip_address(value))
