@@ -1,6 +1,9 @@
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 # Make repository-root modules importable when pytest is invoked from any working directory.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -9,9 +12,36 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from scraper import parse_urlhaus_csv, load_sample_records
+from scraper import (
+    CollectionError,
+    URLHAUS_CSV_URL,
+    fetch_live_records,
+    parse_urlhaus_csv,
+    load_sample_records,
+)
 from etl import process_records, enrich_records
 from analyzer import build_outputs
+
+
+class FakeResponse:
+    def __init__(self, chunks, headers=None, status_code=200):
+        self.chunks = chunks
+        self.headers = headers or {}
+        self.status_code = status_code
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def iter_content(self, chunk_size):
+        yield from self.chunks
 
 
 def test_urlhaus_csv_uses_threat_column_not_tags():
@@ -135,3 +165,41 @@ def test_ipv6_url_is_preserved_with_brackets():
     clean, rejected = process_records(records)
     assert not rejected
     assert clean[0]["value"] == "https://[2001:db8::1]:8443/path"
+
+
+def test_live_collection_streams_with_timeouts_and_disables_redirects():
+    csv_body = b'1,2026-01-01,https://bad.test/,online,malware,tags,https://urlhaus.abuse.ch/url/1/,reporter\\n'
+    response = FakeResponse([csv_body])
+    with patch("scraper.requests.get", return_value=response) as get:
+        records = fetch_live_records()
+    assert len(records) == 1
+    get.assert_called_once()
+    assert get.call_args.kwargs["stream"] is True
+    assert get.call_args.kwargs["allow_redirects"] is False
+    assert get.call_args.kwargs["timeout"] == (5, 20)
+
+
+def test_live_collection_rejects_declared_oversized_response():
+    response = FakeResponse([], headers={"Content-Length": "101"})
+    with patch("scraper.requests.get", return_value=response):
+        with pytest.raises(CollectionError, match="size limit"):
+            fetch_live_records(max_bytes=100)
+
+
+def test_live_collection_rejects_streamed_oversized_response():
+    response = FakeResponse([b"x" * 60, b"y" * 50])
+    with patch("scraper.requests.get", return_value=response):
+        with pytest.raises(CollectionError, match="size limit"):
+            fetch_live_records(max_bytes=100)
+
+
+def test_live_collection_refuses_redirects():
+    response = FakeResponse([], status_code=302)
+    with patch("scraper.requests.get", return_value=response):
+        with pytest.raises(CollectionError, match="redirect"):
+            fetch_live_records()
+
+
+def test_urlhaus_parser_requires_positive_limit():
+    with pytest.raises(ValueError, match="positive"):
+        parse_urlhaus_csv("", limit=0)
