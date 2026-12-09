@@ -3,13 +3,48 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 import json
+import os
+from pathlib import Path
+import tempfile
 from typing import Any
 
 
-def build_outputs(iocs: list[dict[str, Any]], output_dir: Path, data_origin: str) -> dict[str, Any]:
+def _atomic_write_many(output_dir: Path, files: dict[str, str]) -> None:
+    """Stage every artifact before atomically replacing each destination file.
+
+    Replacements are atomic per file, not as a transaction across the whole set.
+    """
+    staged: dict[str, str] = {}
+    try:
+        for name, content in files.items():
+            fd, temporary_path = tempfile.mkstemp(
+                prefix=f".{name}.", suffix=".tmp", dir=output_dir
+            )
+            staged[name] = temporary_path
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+
+        for name, temporary_path in staged.items():
+            os.replace(temporary_path, output_dir / name)
+    finally:
+        for temporary_path in staged.values():
+            try:
+                os.unlink(temporary_path)
+            except FileNotFoundError:
+                pass
+
+
+def build_outputs(
+    iocs: list[dict[str, Any]],
+    output_dir: Path,
+    data_origin: str,
+    rejected_records: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    rejected_records = rejected_records or []
     observed = {
         "schema_version": "1.0.0",
         "feed_metadata": {
@@ -22,7 +57,11 @@ def build_outputs(iocs: list[dict[str, Any]], output_dir: Path, data_origin: str
         "iocs": iocs,
     }
     candidates = [ioc for ioc in iocs if ioc.get("analyst_status") == "candidate"]
-    approved = [ioc for ioc in iocs if ioc.get("analyst_status") == "approved" and ioc.get("status") == "verified_malicious"]
+    approved = [
+        ioc for ioc in iocs
+        if ioc.get("analyst_status") == "approved"
+        and ioc.get("status") == "verified_malicious"
+    ]
     summary = {
         "generated_at": observed["feed_metadata"]["generated_at"],
         "total_observed": len(iocs),
@@ -31,10 +70,14 @@ def build_outputs(iocs: list[dict[str, Any]], output_dir: Path, data_origin: str
         "blocklist_candidates": len(candidates),
         "approved_blocklist_entries": len(approved),
     }
-    (output_dir / "ioc_feed.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-    (output_dir / "blocklist_candidates.json").write_text(json.dumps(candidates, indent=2) + "\n", encoding="utf-8")
-    (output_dir / "approved_blocklist.txt").write_text(
-        "".join(f"{ioc['value']}\n" for ioc in approved), encoding="utf-8"
-    )
-    (output_dir / "threat_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    # Serialize everything before touching the currently published artifacts.
+    files = {
+        "ioc_feed.json": json.dumps(observed, indent=2) + "\n",
+        "blocklist_candidates.json": json.dumps(candidates, indent=2) + "\n",
+        "approved_blocklist.txt": "".join(f"{ioc['value']}\n" for ioc in approved),
+        "threat_summary.json": json.dumps(summary, indent=2) + "\n",
+        "rejected_records.json": json.dumps(rejected_records, indent=2) + "\n",
+    }
+    _atomic_write_many(output_dir, files)
     return summary
