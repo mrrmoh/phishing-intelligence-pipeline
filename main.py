@@ -18,8 +18,9 @@ def run_pipeline(mode: str, output_dir: Path) -> int:
         raw = collect_records(mode=mode)
         cleaned, rejected = process_records(raw)
         enriched = enrich_records(cleaned)
-        summary = build_outputs(enriched, output_dir, data_origin=mode)
-        (output_dir / "rejected_records.json").write_text(json.dumps(rejected, indent=2) + "\n", encoding="utf-8")
+        summary = build_outputs(
+            enriched, output_dir, data_origin=mode, rejected_records=rejected
+        )
         print(json.dumps({"mode": mode, **summary, "rejected_records": len(rejected)}, indent=2))
         return 0
     except (CollectionError, OSError, ValueError) as exc:
