@@ -22,6 +22,8 @@ def _normalise_timestamp(value: Any, field: str, *, require_timezone: bool = Fal
     if not isinstance(value, str):
         raise ValidationError(f"{field} must be a timestamp string or null")
     candidate = value.strip()
+    if len(candidate) == 10:
+        raise ValidationError(f"{field} must include a time component")
     try:
         try:
             parsed = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
