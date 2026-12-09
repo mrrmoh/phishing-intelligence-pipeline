@@ -37,7 +37,7 @@ This document records the implementation currently present on `main`, the verifi
 - PR #15 staged output artifacts before replacing existing files and added failure-path tests.
 - PR #16 validated source timestamps, normalized accepted values to UTC, retained URLhaus source record IDs, and added regression tests.
 - On the PR #16 head commit, Python CI passed with 28 tests; `pip-audit`, Bandit, sample execution, and artifact upload completed successfully. CodeQL also passed on the PR head.
-- After PR #16 was merged as `b587ddf6025c3ebca56ef0ff3c17c007c1dc7558`, the main-branch Python workflow passed, including 28 tests, dependency audit, Bandit, sample execution, and artifact upload. The post-merge CodeQL run should be checked independently before treating this verification cycle as complete.
+- After PR #16 was merged as `b587ddf6025c3ebca56ef0ff3c17c007c1dc7558`, both main-branch workflows passed: Python CI completed with 28 tests, dependency audit, Bandit, sample execution, and artifact upload; post-merge CodeQL analysis also succeeded.
 
 ## Known limitations and operational gaps
 
