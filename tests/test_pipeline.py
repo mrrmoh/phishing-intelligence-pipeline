@@ -203,3 +203,22 @@ def test_live_collection_refuses_redirects():
 def test_urlhaus_parser_requires_positive_limit():
     with pytest.raises(ValueError, match="positive"):
         parse_urlhaus_csv("", limit=0)
+
+
+def test_build_outputs_writes_rejected_records_with_other_artifacts(tmp_path):
+    rejected = [{"record": "2", "reason": "invalid IOC"}]
+    build_outputs([], tmp_path, "sample", rejected_records=rejected)
+    assert json.loads((tmp_path / "rejected_records.json").read_text(encoding="utf-8")) == rejected
+
+
+def test_serialization_failure_preserves_existing_outputs_and_creates_no_temps(tmp_path):
+    from unittest.mock import patch
+    import analyzer
+
+    existing = tmp_path / "ioc_feed.json"
+    existing.write_text("previous-good-output", encoding="utf-8")
+    with patch("analyzer.json.dumps", side_effect=TypeError("cannot serialize")):
+        with pytest.raises(TypeError, match="cannot serialize"):
+            build_outputs([], tmp_path, "sample")
+    assert existing.read_text(encoding="utf-8") == "previous-good-output"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["ioc_feed.json"]
