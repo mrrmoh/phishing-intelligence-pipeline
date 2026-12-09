@@ -222,3 +222,52 @@ def test_serialization_failure_preserves_existing_outputs_and_creates_no_temps(t
             build_outputs([], tmp_path, "sample")
     assert existing.read_text(encoding="utf-8") == "previous-good-output"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["ioc_feed.json"]
+
+
+def test_urlhaus_parser_preserves_source_record_id_and_normalizes_timestamp():
+    rows = parse_urlhaus_csv(
+        "123,2026-01-01 00:00:00,https://bad.test/,online,malware,tags,https://urlhaus.abuse.ch/url/123/,reporter\\n"
+    )
+    assert rows[0]["source_record_id"] == "123"
+    clean, rejected = process_records(rows)
+    assert not rejected
+    assert clean[0]["first_seen"] == "2026-01-01T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("timestamp", ["not-a-date", "2026-13-01 00:00:00", "2026-01-01"])
+def test_invalid_first_seen_timestamps_are_rejected(timestamp):
+    records = [{
+        "type": "domain", "value": "bad-date.test", "source": {"name": "test"},
+        "data_origin": "sample", "first_seen": timestamp,
+    }]
+    clean, rejected = process_records(records)
+    assert clean == []
+    assert len(rejected) == 1
+    assert "first_seen" in rejected[0]["reason"]
+
+
+@pytest.mark.parametrize("timestamp", ["not-a-date", "2026-01-01T00:00:00", "2026-13-01T00:00:00Z"])
+def test_invalid_or_timezone_naive_collection_timestamps_are_rejected(timestamp):
+    records = [{
+        "type": "domain", "value": "bad-collection-date.test", "source": {"name": "test"},
+        "data_origin": "sample", "collected_at": timestamp,
+    }]
+    clean, rejected = process_records(records)
+    assert clean == []
+    assert len(rejected) == 1
+    assert "collected_at" in rejected[0]["reason"]
+
+
+def test_valid_timestamp_offsets_are_normalized_to_utc_and_provenance_survives():
+    records = [{
+        "type": "domain", "value": "timestamp.test", "source": {"name": "test"},
+        "data_origin": "live", "source_record_id": "urlhaus-42",
+        "first_seen": "2026-01-01T03:00:00+03:00",
+        "collected_at": "2026-01-01T04:00:00+03:00",
+    }]
+    clean, rejected = process_records(records)
+    assert not rejected
+    enriched = enrich_records(clean)
+    assert enriched[0]["source_record_id"] == "urlhaus-42"
+    assert enriched[0]["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert enriched[0]["collected_at"] == "2026-01-01T01:00:00+00:00"
