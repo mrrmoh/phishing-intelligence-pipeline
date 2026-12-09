@@ -30,12 +30,13 @@ def load_sample_records(path: Path = SAMPLE_PATH) -> list[dict[str, Any]]:
         if payload.get("data_origin") != "sample" or not isinstance(payload.get("records"), list):
             raise CollectionError("Sample dataset must explicitly declare data_origin='sample' and contain records.")
         records = []
+        collected_at = _utc_now()
         for item in payload["records"]:
             records.append({
                 **item,
                 "data_origin": "sample",
                 "source": item.get("source") or {"name": payload.get("dataset_name", "Sample dataset"), "url": None},
-                "collected_at": _utc_now(),
+                "collected_at": collected_at,
             })
         return records
     except (OSError, json.JSONDecodeError) as exc:
@@ -47,9 +48,11 @@ def parse_urlhaus_csv(content: str, limit: int = 200) -> list[dict[str, Any]]:
     if limit < 1:
         raise ValueError("limit must be a positive integer")
     records: list[dict[str, Any]] = []
+    collected_at = _utc_now()
     for row in csv.reader(line for line in content.splitlines() if line and not line.startswith("#")):
         if len(row) < 7:
             continue
+        source_record_id = row[0].strip()
         date_added, url, threat = row[1].strip(), row[2].strip(), row[4].strip()
         if not url:
             continue
@@ -57,10 +60,11 @@ def parse_urlhaus_csv(content: str, limit: int = 200) -> list[dict[str, Any]]:
             "type": "url",
             "value": url,
             "threat": threat or None,
+            "source_record_id": source_record_id or None,
             "first_seen": date_added or None,
             "source": {"name": "URLhaus", "url": row[6].strip() or URLHAUS_CSV_URL},
             "data_origin": "live",
-            "collected_at": _utc_now(),
+            "collected_at": collected_at,
         })
         if len(records) >= limit:
             break

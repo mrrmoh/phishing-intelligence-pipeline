@@ -26,7 +26,7 @@ The current `main` branch includes the implementation and hardening changes merg
 - PR #5 was merged as commit `902d22fa7281d3c9ab14b39d5e32dfc8c1842ee6`; main-branch workflow run #40 passed all steps, including tests, dependency audit, Bandit, sample pipeline and artifact upload.
 - The current test suite contains 13 tests.
 
-## Known limitations
+- URLhaus source record IDs are retained, and source timestamps are validated and normalized to UTC. This checks timestamp syntax and timezone handling, not the truthfulness of the source data.\n\n## Known limitations
 - CI validates sample mode only; it does not prove that live URLhaus collection works end to end.
 - No calibrated risk score or confidence is emitted.
 - Brand-name matching is a weak heuristic and is not evidence of maliciousness.

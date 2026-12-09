@@ -10,7 +10,7 @@ A Python project demonstrating collection, validation, normalisation and analyst
 - URLhaus CSV parsing with source attribution.
 - URL, domain and IP validation.
 - Normalisation and deduplication.
-- IOC feed with schema version and provenance.
+- IOC feed with schema version, normalized UTC timestamps and source-record provenance when supplied.
 - Separate observed feed, blocklist candidates and approved blocklist.
 - Automated tests and GitHub Actions workflow.
 

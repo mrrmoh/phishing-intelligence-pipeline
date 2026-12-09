@@ -16,6 +16,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _normalise_timestamp(value: Any, field: str, *, require_timezone: bool = False) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValidationError(f"{field} must be a timestamp string or null")
+    candidate = value.strip()
+    if len(candidate) == 10:
+        raise ValidationError(f"{field} must include a time component")
+    try:
+        try:
+            parsed = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+        except ValueError:
+            if field != "first_seen":
+                raise
+            # URLhaus dateadded values use YYYY-MM-DD HH:MM:SS and represent UTC.
+            parsed = datetime.strptime(candidate, "%Y-%m-%d %H:%M:%S")
+    except ValueError as exc:
+        raise ValidationError(f"{field} is not a supported timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        if require_timezone:
+            raise ValidationError(f"{field} must include a timezone")
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat()
+
+
 def _normalise_domain(value: str) -> str:
     host = value.strip().rstrip(".")
     if not host or len(host) > 253 or any(ch in host for ch in "/:@\\\\"):
@@ -83,14 +108,23 @@ def _normalise_record(record: dict[str, Any]) -> dict[str, Any]:
     if origin not in {"sample", "live"}:
         raise ValidationError("data_origin must be 'sample' or 'live'")
 
+    first_seen = _normalise_timestamp(record.get("first_seen"), "first_seen")
+    collected_at = _normalise_timestamp(
+        record.get("collected_at") or _now(), "collected_at", require_timezone=True
+    )
+    source_record_id = record.get("source_record_id")
+    if source_record_id is not None:
+        source_record_id = str(source_record_id).strip() or None
+
     return {
         "type": ioc_type,
         "value": value,
         "threat": record.get("threat"),
-        "first_seen": record.get("first_seen"),
+        "source_record_id": source_record_id,
+        "first_seen": first_seen,
         "source": {"name": str(source["name"]), "url": source.get("url")},
         "data_origin": origin,
-        "collected_at": record.get("collected_at") or _now(),
+        "collected_at": collected_at,
     }
 
 
@@ -143,6 +177,7 @@ def enrich_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "type": item["type"],
             "value": item["value"],
             "threat": item.get("threat"),
+            "source_record_id": item.get("source_record_id"),
             "source": item["source"],
             "data_origin": item["data_origin"],
             "first_seen": item.get("first_seen"),
