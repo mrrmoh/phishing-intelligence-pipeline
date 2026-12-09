@@ -28,6 +28,7 @@
           "type": {"enum": ["url", "domain", "ip"]},
           "value": {"type": "string", "minLength": 1},
           "threat": {"type": ["string", "null"]},
+          "source_record_id": {"type": ["string", "null"]},
           "source": {
             "type": "object",
             "required": ["name", "url"],
@@ -38,8 +39,8 @@
             "additionalProperties": false
           },
           "data_origin": {"enum": ["sample", "live"]},
-          "first_seen": {"type": ["string", "null"]},
-          "last_seen": {"type": ["string", "null"]},
+          "first_seen": {"type": ["string", "null"], "format": "date-time"},
+          "last_seen": {"type": ["string", "null"], "format": "date-time"},
           "collected_at": {"type": "string", "format": "date-time"},
           "suspected_brand": {"type": ["string", "null"]},
           "risk_score": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
