@@ -12,6 +12,8 @@ import requests
 
 URLHAUS_CSV_URL = "https://urlhaus.abuse.ch/downloads/csv_recent/"
 SAMPLE_PATH = Path(__file__).parent / "data" / "sample" / "sample_iocs.json"
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+DEFAULT_TIMEOUT = (5, 20)
 
 
 class CollectionError(RuntimeError):
@@ -32,7 +34,7 @@ def load_sample_records(path: Path = SAMPLE_PATH) -> list[dict[str, Any]]:
             records.append({
                 **item,
                 "data_origin": "sample",
-                "source": item.get("source") or {"name": payload.get("dataset_name", "Sample dataset"), "url": None},
+                "source": {"name": "Sample dataset", "url": None},
                 "collected_at": _utc_now(),
             })
         return records
@@ -42,6 +44,8 @@ def load_sample_records(path: Path = SAMPLE_PATH) -> list[dict[str, Any]]:
 
 def parse_urlhaus_csv(content: str, limit: int = 200) -> list[dict[str, Any]]:
     """Parse URLhaus CSV: id,dateadded,url,url_status,threat,tags,urlhaus_link,reporter."""
+    if limit < 1:
+        raise ValueError("limit must be a positive integer")
     records: list[dict[str, Any]] = []
     for row in csv.reader(line for line in content.splitlines() if line and not line.startswith("#")):
         if len(row) < 7:
@@ -63,17 +67,62 @@ def parse_urlhaus_csv(content: str, limit: int = 200) -> list[dict[str, Any]]:
     return records
 
 
-def fetch_live_records(limit: int = 200, timeout: int = 20) -> list[dict[str, Any]]:
-    headers = {"User-Agent": "PhishingIntelligencePipeline/1.0"}
+def fetch_live_records(
+    limit: int = 200,
+    timeout: tuple[int, int] = DEFAULT_TIMEOUT,
+    max_bytes: int = MAX_RESPONSE_BYTES,
+) -> list[dict[str, Any]]:
+    """Fetch a bounded URLhaus CSV response; never download an unbounded body."""
+    if limit < 1:
+        raise ValueError("limit must be a positive integer")
+    if max_bytes < 1:
+        raise ValueError("max_bytes must be a positive integer")
+
+    headers = {
+        "User-Agent": "PhishingIntelligencePipeline/1.0",
+        "Accept": "text/csv",
+    }
     auth_key = os.getenv("URLHAUS_AUTH_KEY")
     if auth_key:
         headers["Auth-Key"] = auth_key
+
     try:
-        response = requests.get(URLHAUS_CSV_URL, headers=headers, timeout=timeout)
-        response.raise_for_status()
+        with requests.get(
+            URLHAUS_CSV_URL,
+            headers=headers,
+            timeout=timeout,
+            stream=True,
+            allow_redirects=False,
+        ) as response:
+            if 300 <= response.status_code < 400:
+                raise CollectionError("URLhaus returned a redirect; refusing to follow it.")
+            response.raise_for_status()
+
+            declared_size = response.headers.get("Content-Length")
+            if declared_size:
+                try:
+                    if int(declared_size) > max_bytes:
+                        raise CollectionError("URLhaus response exceeds the configured size limit.")
+                except ValueError:
+                    raise CollectionError("URLhaus returned an invalid Content-Length header.")
+
+            chunks: list[bytes] = []
+            total_bytes = 0
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise CollectionError("URLhaus response exceeds the configured size limit.")
+                chunks.append(chunk)
+            try:
+                content = b"".join(chunks).decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise CollectionError("URLhaus response is not valid UTF-8 CSV.") from exc
     except requests.RequestException as exc:
         raise CollectionError(f"URLhaus collection failed: {exc}") from exc
-    records = parse_urlhaus_csv(response.text, limit=limit)
+
+    records = parse_urlhaus_csv(content, limit=limit)
     if not records:
         raise CollectionError("URLhaus returned no parseable IOC records.")
     return records
