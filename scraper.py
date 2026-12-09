@@ -34,7 +34,7 @@ def load_sample_records(path: Path = SAMPLE_PATH) -> list[dict[str, Any]]:
             records.append({
                 **item,
                 "data_origin": "sample",
-                "source": {"name": "Sample dataset", "url": None},
+                "source": item.get("source") or {"name": payload.get("dataset_name", "Sample dataset"), "url": None},
                 "collected_at": _utc_now(),
             })
         return records
