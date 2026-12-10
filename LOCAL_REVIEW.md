@@ -30,18 +30,14 @@ This document records the implementation currently present on `main`, the verifi
 
 ## Verification evidence
 
-- PR #1 established the pipeline hardening baseline and its main-branch CI passed.
-- PR #2 strengthened IOC validation, including IDNA, DNS label, URL credential/port, and IPv6 handling.
-- PR #3 pinned GitHub Actions to immutable commit SHAs.
-- PR #4 added weekly Dependabot monitoring.
-- PR #5 added dependency auditing with `pip-audit` and static Python checks with Bandit.
-- PR #12 refreshed the initial implementation review documentation.
-- PR #13 added CodeQL analysis; its pull-request and post-merge workflows passed.
-- PR #14 bounded live URLhaus collection with timeouts, redirect rejection, response-size limits, and decoding checks.
-- PR #15 staged output artifacts before replacing existing files and added failure-path tests.
-- PR #16 validated source timestamps, normalized accepted values to UTC, retained URLhaus source record IDs, and added regression tests.
-- On the PR #16 head commit, Python CI passed with 28 tests; `pip-audit`, Bandit, sample execution, and artifact upload completed successfully. CodeQL also passed on the PR head.
-- After PR #16 was merged as `b587ddf6025c3ebca56ef0ff3c17c007c1dc7558`, both main-branch workflows passed: Python CI completed with 28 tests, dependency audit, Bandit, sample execution, and artifact upload; post-merge CodeQL analysis also succeeded.
+The following results are recorded from the repository's recent pull-request and main-branch GitHub Actions runs:
+
+- PR #18 introduced signed analyst decisions, a trusted public-key registry, and the hash-linked review event log. Its Python CI and CodeQL checks passed on the pull request and after merge.
+- PR #19 added passphrase-encrypted Ed25519 private keys and interactive passphrase handling. Its Python CI and CodeQL checks passed on the pull request and after merge. The dependency audit was clean after the cryptography dependency update.
+- PR #20 added standalone signed audit-log verification and CI enforcement. Its Python CI and CodeQL checks passed on the pull request and after merge.
+- PR #21 aligned the README and this review document with the signed-review architecture. Its pull-request checks passed. After merge, the Python pipeline passed with 41 tests, `pip-audit` reported no known vulnerabilities, Bandit and sample-artifact generation completed, and the post-merge CodeQL analysis succeeded.
+
+These are point-in-time checks of the commits tested. They do not establish live-source reliability, reviewer identity, operational monitoring, or production suitability.
 
 ## Known limitations and operational gaps
 
@@ -51,17 +47,18 @@ This document records the implementation currently present on `main`, the verifi
 - No calibrated risk score or confidence is emitted.
 - Brand-name matching is a weak heuristic and is not evidence of maliciousness.
 - The signed-review implementation establishes key-based attribution and integrity, but a registered reviewer ID is not independent proof of a person's real-world identity. Maintainers must verify identity and key ownership out of band.
-- The hash chain detects edits and middle-entry deletion but cannot detect truncation of the final tail by itself. Preserve protected Git history and external checkpoints/backups.
+- The hash chain detects edits and middle-entry deletion but cannot detect truncation of the final tail by itself. The repository does not yet create an external checkpoint. Use separately controlled checkpoint storage and compare the event count and chain tip before accepting subsequent log updates.
 - Independent human review is only enforced if `main` branch protection requires an approving review from a different trusted account; this setting must be verified in GitHub.
 - A stale local audit-log lock after a crash requires manual investigation before removal.
 - Output files are replaced atomically one at a time; an operating-system failure during a multi-file replacement can leave artifacts from different generations.
 - The project has not undergone a full independent penetration test, comprehensive secret review, or Windows validation.
 - Dependency and static-analysis tools cover known dependency advisories and selected Python security patterns; they do not prove the application is secure.
 - No automated blocklist deployment is configured or recommended.
+- No operational reviewer key has been provisioned in the repository; `reviewers.json` and `review_events.jsonl` remain unpopulated until a reviewer is independently validated and onboarded.
 
-## Signed review verification status
+## Reviewer onboarding status
 
-PR #18 added signed analyst decisions and passed pull-request and post-merge Python CI and CodeQL checks. PR #19 added passphrase-encrypted reviewer keys and CLI signing coverage; its pull-request and post-merge checks passed. PR #20 added a standalone audit verification command and CI enforcement; its pull-request and post-merge Python CI and CodeQL checks passed. Python CI completed with 41 tests, a clean dependency audit, Bandit, signed-log verification, and sample-artifact generation.
+Do not generate or register an operational reviewer key until an actual reviewer has been identified and their identity and key ownership can be verified out of band. Generate the encrypted private key on that reviewer's trusted device. Keep the private key and passphrase outside the repository and outside chat. Register only the public key through a separately reviewed pull request. Require an independent GitHub approval for changes to the trusted reviewer registry and signed review log.
 
 ## Safe-use guidance
 
@@ -69,4 +66,4 @@ Treat collected indicators as unverified observations until independently review
 
 ## Repository protection
 
-The repository owner reports that branch protection has been configured for `main`. Verify the selected required status-check name against the current workflow if the workflow is renamed.
+The repository owner reports that branch protection has been configured for `main`. The exact required review count, independence of approvers, stale-review dismissal, and required status-check names have not been independently verified through the available GitHub connection. Confirm these settings in the repository's branch protection or ruleset configuration.
