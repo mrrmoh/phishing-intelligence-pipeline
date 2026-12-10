@@ -199,3 +199,41 @@ def test_checkpoint_rejects_different_repository_identity(tmp_path):
             checkpoint_path=checkpoint_file, trusted_public_key_path=public,
             registry_path=registry, log_path=log, expected_repository="other/repository",
         )
+
+def test_checkpoint_creation_refuses_existing_review_log_lock(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, _, _ = setup_checkpoint_key(tmp_path)
+    lock = Path(str(log) + ".lock")
+    lock.write_text("another writer", encoding="utf-8")
+
+    with pytest.raises(CheckpointError, match="locked by another process"):
+        create_checkpoint(
+            registry_path=registry, log_path=log, private_key_path=private,
+            passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+            commit_sha=COMMIT, output_path=tmp_path / "checkpoint.json",
+        )
+
+    assert lock.read_text(encoding="utf-8") == "another writer"
+    assert not (tmp_path / "checkpoint.json").exists()
+
+
+def test_checkpoint_verification_refuses_existing_review_log_lock(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    lock = Path(str(log) + ".lock")
+    lock.write_text("another writer", encoding="utf-8")
+
+    with pytest.raises(CheckpointError, match="locked by another process"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
+        )
+
+    assert lock.read_text(encoding="utf-8") == "another writer"
+
