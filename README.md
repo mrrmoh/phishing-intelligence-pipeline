@@ -12,7 +12,7 @@ A Python project demonstrating collection, validation, normalization, provenance
 - UTC-normalized source timestamps and source-record provenance when supplied.
 - Separate observed IOC feed, blocklist candidates, and approved blocklist outputs.
 - Rejected-record reporting and staged output-file writes.
-- Automated tests, dependency auditing, Bandit checks, and CodeQL analysis.
+- Automated tests, dependency auditing, Bandit checks, and CodeQL analysis.\n- Signed external audit checkpoints to detect audit-log tail truncation against a separately trusted key.
 - Dependabot monitoring for Python dependencies and GitHub Actions.
 
 ## Requirements
@@ -118,19 +118,37 @@ python review.py verify --registry reviewers.json --log review_events.jsonl
 
 The command exits non-zero if any event, signature, sequence number, or hash link fails verification. Configure `main` branch protection to require an approving review from a different trusted account as well as the CI checks; status checks alone do not provide independent human review. Do not merge a review-log change until its signature and audit-chain checks pass.
 
-### Audit checkpoints and preservation
+### Signed external audit checkpoints
 
-The signed hash chain detects edits and middle-entry deletion, but it cannot detect removal of one or more final events from the end of the log unless a previously recorded chain tip is available. The repository does **not** yet implement automatic external checkpointing.
+The hash chain alone cannot detect truncation of its final events. `checkpoint.py` adds a signed checkpoint that records the verified event count, chain tip, repository name, commit SHA, UTC creation time, and checkpoint signing-key ID. Verification checks the checkpoint signature against a separately trusted public key, verifies the current review log, and confirms that the recorded chain tip still exists at the recorded event sequence. Later valid events may be appended.
 
-Until an independently controlled checkpoint process is implemented:
+**The checkpoint is only an independent trust anchor if its signing private key, trusted public key, and signed checkpoint file are controlled and retained independently of this repository.** Do not store all three in the same repository or under the same account/security boundary.
 
-1. After each approved review-log update, run `python review.py verify --registry reviewers.json --log review_events.jsonl` and retain the complete output.
-2. Record the reported `events_verified` count and `chain_tip`, together with the repository commit SHA and UTC checkpoint time.
-3. Preserve that checkpoint outside this repository in storage with separate access controls and retention. A second repository under the same account alone is not a strong independent trust boundary.
-4. Compare the next verified log against the latest trusted checkpoint. The event count must not decrease, and the old chain tip must remain present at the corresponding event sequence.
-5. Investigate any missing events, unexpected chain-tip change, or mismatch before accepting further review-log changes.
+Generate a dedicated checkpoint key pair on a trusted device:
 
-A stronger implementation should use an independently controlled signing identity and immutable or append-only storage. Do not treat a checkpoint stored only beside the log it is meant to protect as independent evidence.
+```bash
+python checkpoint.py keygen --private-key /secure/checkpoint/checkpoint-private.pem --public-key /secure/checkpoint/checkpoint-public.pem
+```
+
+Keep both key files outside the repository. Protect the encrypted private key and its unique passphrase. Provision the public key to verifiers through a separately authenticated channel; the public key embedded in a checkpoint is not a trust anchor.
+
+After the corresponding audit-log change has been committed, create a new checkpoint. Use the full commit SHA that contains the log state being checkpointed, and choose a new output filename each time:
+
+```bash
+python checkpoint.py create --registry reviewers.json --log review_events.jsonl --private-key /secure/checkpoint/checkpoint-private.pem --repository mrrmoh/phishing-intelligence-pipeline --commit-sha FULL_40_CHARACTER_COMMIT_SHA --output /secure/external-audit/checkpoint-000001.json
+```
+
+The command prompts for the private-key passphrase, verifies the entire review log, and refuses to overwrite an existing checkpoint. Transfer the signed JSON checkpoint to separately controlled, append-only or immutable storage. Keep the trusted public key in the verifier's independently controlled location.
+
+Verify a later log against that checkpoint:
+
+```bash
+python checkpoint.py verify --checkpoint /secure/external-audit/checkpoint-000001.json --trusted-public-key /secure/trusted/checkpoint-public.pem --registry reviewers.json --log review_events.jsonl
+```
+
+Verification fails if the checkpoint signature is invalid, the current log is invalid, the log is shorter than the checkpoint, or the recorded chain tip is not present at its original sequence. A longer valid log is accepted and the output reports the number of later events.
+
+The tool does not upload checkpoints, configure object-lock retention, or independently protect your storage. Those controls must be configured with the storage provider and credentials outside this repository.
 
 ### Audit and trust boundaries
 
@@ -170,7 +188,7 @@ The GitHub Actions workflow also runs `pip-audit` against runtime dependencies, 
 ├── schemas/ioc-feed.schema.json
 ├── tests/
 │   ├── test_pipeline.py
-│   └── test_review.py
+│   ├── test_review.py\n│   └── test_checkpoint.py
 ├── analyzer.py
 ├── etl.py
 ├── main.py
