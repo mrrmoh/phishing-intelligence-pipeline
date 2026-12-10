@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -15,7 +16,7 @@ from pathlib import Path
 import re
 import sys
 from getpass import getpass
-from typing import Any
+from typing import Any, Iterator
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -32,6 +33,27 @@ COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
 class CheckpointError(ValueError):
     """Raised when a checkpoint cannot be created or trusted."""
+
+
+@contextmanager
+def _audit_log_lock(log_path: Path) -> Iterator[None]:
+    """Coordinate checkpoint reads with the review writer's exclusive lock."""
+    lock_path = Path(str(log_path) + ".lock")
+    try:
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as exc:
+        raise CheckpointError(
+            "Review log is locked by another process; do not bypass the lock"
+        ) from exc
+
+    try:
+        os.close(descriptor)
+        yield
+    finally:
+        try:
+            lock_path.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _canonical(payload: dict[str, Any]) -> bytes:
@@ -112,8 +134,9 @@ def create_checkpoint(
     if not COMMIT_PATTERN.fullmatch(commit_sha):
         raise CheckpointError("Commit SHA must be a full 40-character lowercase hex SHA")
     try:
-        verify_review_log(registry_path, log_path)
-        lines = log_path.read_bytes().splitlines()
+        with _audit_log_lock(log_path):
+            verify_review_log(registry_path, log_path)
+            lines = log_path.read_bytes().splitlines()
     except (OSError, ReviewError) as exc:
         raise CheckpointError(f"Cannot checkpoint an unverified audit log: {exc}") from exc
 
@@ -213,8 +236,9 @@ def verify_checkpoint(
         raise CheckpointError("Checkpoint signature is invalid") from exc
 
     try:
-        verify_review_log(registry_path, log_path)
-        lines = log_path.read_bytes().splitlines()
+        with _audit_log_lock(log_path):
+            verify_review_log(registry_path, log_path)
+            lines = log_path.read_bytes().splitlines()
     except (OSError, ReviewError) as exc:
         raise CheckpointError(f"Current review log does not verify: {exc}") from exc
 
