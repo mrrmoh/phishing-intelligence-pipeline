@@ -36,7 +36,7 @@ jobs:
       - name: Audit runtime dependencies
         run: pip-audit -r requirements.txt
       - name: Run Bandit security checks
-        run: bandit -q -r main.py scraper.py etl.py analyzer.py review.py
+        run: bandit -q -r main.py scraper.py etl.py analyzer.py review.py checkpoint.py
       - name: Verify signed reviewer audit log
         run: python review.py verify --registry reviewers.json --log review_events.jsonl
       - name: Run sample pipeline
