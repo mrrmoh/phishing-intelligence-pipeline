@@ -219,3 +219,38 @@ def test_review_cli_signs_the_selected_feed_record(tmp_path, monkeypatch, capsys
     assert "event_hash" in capsys.readouterr().out
     latest = verify_review_log(registry, log)
     assert next(iter(latest.values()))["decision"] == "approve"
+
+
+def test_verify_cli_reports_signed_audit_chain_summary(tmp_path, monkeypatch, capsys):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    ioc = live_ioc()
+    add_decision(ioc, private_key, registry, log)
+    add_decision(ioc, private_key, registry, log, decision="revoke", verdict=None)
+    monkeypatch.setattr("sys.argv", [
+        "review.py", "verify",
+        "--registry", str(registry),
+        "--log", str(log),
+    ])
+
+    assert review.main() == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["verified"] is True
+    assert summary["events_verified"] == 2
+    assert summary["iocs_with_review_history"] == 1
+    assert summary["currently_approved"] == 0
+    assert summary["revoked"] == 1
+    assert len(summary["chain_tip"]) == 64
+
+
+def test_verify_cli_returns_failure_for_tampered_log(tmp_path, monkeypatch, capsys):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+    log.write_text(log.read_text(encoding="utf-8").replace("Independent", "Modified"), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", [
+        "review.py", "verify",
+        "--registry", str(registry),
+        "--log", str(log),
+    ])
+
+    assert review.main() == 1
+    assert "Review failed:" in capsys.readouterr().err
