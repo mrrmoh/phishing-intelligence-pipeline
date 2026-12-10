@@ -61,7 +61,7 @@ This document records the implementation currently present on `main`, the verifi
 
 ## Signed review verification status
 
-PR #18 added signed analyst decisions and passed pull-request and post-merge Python CI and CodeQL checks. PR #19 added passphrase-encrypted reviewer keys and CLI signing coverage; its pull-request and post-merge checks passed. PR #20 added a standalone audit verification command and CI enforcement; its pull-request checks passed with 41 tests, a clean dependency audit, Bandit, and CodeQL. The post-merge CodeQL check for PR #20 is still being verified.
+PR #18 added signed analyst decisions and passed pull-request and post-merge Python CI and CodeQL checks. PR #19 added passphrase-encrypted reviewer keys and CLI signing coverage; its pull-request and post-merge checks passed. PR #20 added a standalone audit verification command and CI enforcement; its pull-request and post-merge Python CI and CodeQL checks passed. Python CI completed with 41 tests, a clean dependency audit, Bandit, signed-log verification, and sample-artifact generation.
 
 ## Safe-use guidance
 
