@@ -108,7 +108,15 @@ python review.py review \
 
 Use `--decision reject --verdict benign`, `--decision reject --verdict unknown`, or `--decision revoke` for the corresponding decisions. Every event requires an evidence reference and a rationale. Only live-source IOCs can receive decisions.
 
-The signed event is appended to `review_events.jsonl`. Submit registry and audit-log changes through pull requests. Configure `main` branch protection to require an approving review from a different trusted account as well as the CI checks; status checks alone do not provide independent human review. Do not merge a review-log change until its signature and audit-chain checks pass.
+The signed event is appended to `review_events.jsonl`. Submit registry and audit-log changes through pull requests.
+
+Verify the complete chain and print a decision summary at any time:
+
+```bash
+python review.py verify --registry reviewers.json --log review_events.jsonl
+```
+
+The command exits non-zero if any event, signature, sequence number, or hash link fails verification. Configure `main` branch protection to require an approving review from a different trusted account as well as the CI checks; status checks alone do not provide independent human review. Do not merge a review-log change until its signature and audit-chain checks pass.
 
 ### Audit and trust boundaries
 
