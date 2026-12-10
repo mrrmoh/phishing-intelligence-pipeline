@@ -60,7 +60,7 @@ def test_signed_checkpoint_verifies_current_log(tmp_path):
     )
     verified = verify_checkpoint(
         checkpoint_path=checkpoint_file, trusted_public_key_path=public,
-        registry_path=registry, log_path=log,
+        registry_path=registry, log_path=log, expected_repository="owner/repository",
     )
 
     assert created["events_verified"] == 2
@@ -83,7 +83,7 @@ def test_checkpoint_detects_tail_truncation(tmp_path):
     with pytest.raises(CheckpointError, match="shorter than"):
         verify_checkpoint(
             checkpoint_path=checkpoint_file, trusted_public_key_path=public,
-            registry_path=registry, log_path=log,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
         )
 
 
@@ -181,4 +181,21 @@ def test_checkpoint_creation_requires_verified_log(tmp_path):
             registry_path=registry, log_path=log, private_key_path=private,
             passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
             commit_sha=COMMIT, output_path=tmp_path / "checkpoint.json",
+        )
+
+
+def test_checkpoint_rejects_different_repository_identity(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+
+    with pytest.raises(CheckpointError, match="does not match the expected repository"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+            registry_path=registry, log_path=log, expected_repository="other/repository",
         )
