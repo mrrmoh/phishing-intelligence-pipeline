@@ -21,7 +21,7 @@ Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Windows PowerShell: .\\.venv\\Scripts\\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 ```
@@ -96,13 +96,13 @@ python main.py --mode live
 Then sign a decision against an IOC ID in the current `warehouse/ioc_feed.json`:
 
 ```bash
-python review.py review \
-  --ioc-id ioc-000001 \
-  --decision approve \
-  --verdict verified_malicious \
-  --reviewer-id analyst-01 \
-  --private-key /secure/location/analyst-private.pem \
-  --evidence CASE-123 \
+python review.py review \\
+  --ioc-id ioc-000001 \\
+  --decision approve \\
+  --verdict verified_malicious \\
+  --reviewer-id analyst-01 \\
+  --private-key /secure/location/analyst-private.pem \\
+  --evidence CASE-123 \\
   --rationale "Independent source evidence confirms malicious activity."
 ```
 
@@ -118,13 +118,26 @@ python review.py verify --registry reviewers.json --log review_events.jsonl
 
 The command exits non-zero if any event, signature, sequence number, or hash link fails verification. Configure `main` branch protection to require an approving review from a different trusted account as well as the CI checks; status checks alone do not provide independent human review. Do not merge a review-log change until its signature and audit-chain checks pass.
 
+### Audit checkpoints and preservation
+
+The signed hash chain detects edits and middle-entry deletion, but it cannot detect removal of one or more final events from the end of the log unless a previously recorded chain tip is available. The repository does **not** yet implement automatic external checkpointing.
+
+Until an independently controlled checkpoint process is implemented:
+
+1. After each approved review-log update, run `python review.py verify --registry reviewers.json --log review_events.jsonl` and retain the complete output.
+2. Record the reported `events_verified` count and `chain_tip`, together with the repository commit SHA and UTC checkpoint time.
+3. Preserve that checkpoint outside this repository in storage with separate access controls and retention. A second repository under the same account alone is not a strong independent trust boundary.
+4. Compare the next verified log against the latest trusted checkpoint. The event count must not decrease, and the old chain tip must remain present at the corresponding event sequence.
+5. Investigate any missing events, unexpected chain-tip change, or mismatch before accepting further review-log changes.
+
+A stronger implementation should use an independently controlled signing identity and immutable or append-only storage. Do not treat a checkpoint stored only beside the log it is meant to protect as independent evidence.
+
 ### Audit and trust boundaries
 
 - Ed25519 signatures bind the reviewer, decision, verdict, IOC fingerprint, evidence reference, rationale, timestamp, and previous event hash.
 - The complete log is verified before any blocklist output is written. Invalid signatures, altered entries, sequence gaps, or broken hash links fail closed.
 - The latest valid event per normalized IOC controls its state. Revoke returns it to the candidate queue.
 - A lock file prevents simultaneous local writers. If a process crashes and leaves a stale lock, investigate that no writer is active before removing it.
-- The hash chain detects edits and middle-entry deletion, but cannot independently detect deletion of the final tail. Preserve Git history, require independent PR review, and retain external backups/checkpoints for stronger audit guarantees.
 - Key revocation disables future signing. Historical signatures remain verifiable against the registered public key; do not delete retired public keys from the registry.
 - The system does not automatically deploy blocklists. Human review and operational approval remain separate from any downstream enforcement.
 
@@ -144,7 +157,8 @@ The GitHub Actions workflow also runs `pip-audit` against runtime dependencies, 
 - Timestamp normalization checks syntax and timezone handling; it does not prove that source timestamps are truthful.
 - Do not visit or resolve suspicious URLs as part of routine processing.
 - Do not deploy generated blocklists directly to production.
-- The repository does not yet provide authenticated reviewer identity, an auditable approval trail, or automated blocklist deployment.
+- Reviewer attribution is key-based; human identity and key ownership require separate out-of-band validation.
+- The audit log has no automated external checkpoint or immutable backup integration yet.
 - Respect source terms, rate limits, and applicable laws.
 
 ## Project structure
