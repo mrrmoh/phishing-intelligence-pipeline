@@ -155,3 +155,22 @@ def test_revoked_reviewer_cannot_create_new_decisions(tmp_path):
 
     with pytest.raises(ReviewError, match="not registered as active"):
         add_decision(live_ioc(), private_key, registry, log)
+
+
+def test_invalid_review_log_clears_stale_approved_output(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+    event = json.loads(log.read_text(encoding="utf-8").strip())
+    event["rationale"] = "Tampered evidence after signature."
+    log.write_text(json.dumps(event) + "\\n", encoding="utf-8")
+    output = tmp_path / "out"
+    output.mkdir()
+    (output / "approved_blocklist.txt").write_text("stale-indicator.test\\n", encoding="utf-8")
+
+    with pytest.raises(ReviewError):
+        build_outputs(
+            [live_ioc()], output, "live",
+            reviewer_registry_path=registry, review_log_path=log,
+        )
+
+    assert (output / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
