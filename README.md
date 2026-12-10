@@ -56,6 +56,70 @@ The pipeline stages serialized output files before replacing destinations. Each 
 
 Risk scores and confidence remain unset until a calibrated, evidence-backed scoring method is implemented. Heuristic risk factors are informational and are not proof of maliciousness.
 
+## Signed analyst review and blocklist promotion
+
+The pipeline no longer trusts editable `analyst_status` or `status` fields to promote an IOC. Promotion requires a valid Ed25519-signed event in `review_events.jsonl`, verified against the trusted public keys in `reviewers.json`. The latest signed decision wins: approval requires the `verified_malicious` verdict; rejection removes an IOC from the review queue; revocation removes an approval and returns the IOC to the queue. Sample-origin indicators can never be approved.
+
+### Provision a reviewer
+
+Generate a key pair on the reviewer's trusted device:
+
+```bash
+python review.py keygen --private-key /secure/location/analyst-private.pem
+```
+
+The command prints a public-key record containing `key_id` and `public_key`. Keep the private key outside the repository and backups that are not appropriately protected. Never paste it into an issue, pull request, chat, or repository secret. The public record must be added to `reviewers.json` with a unique `reviewer_id` and `"active": true`, through a separately reviewed repository change:
+
+```json
+{
+  "reviewers": [
+    {
+      "reviewer_id": "analyst-01",
+      "key_id": "PUBLIC_KEY_ID_FROM_KEYGEN",
+      "public_key": "PUBLIC_KEY_FROM_KEYGEN",
+      "active": true
+    }
+  ]
+}
+```
+
+Before registering a key, a repository maintainer must verify the reviewer's identity and key ownership through a trusted out-of-band process. A reviewer ID is a registry label; a digital signature proves possession of the registered private key, not a person's real-world identity by itself.
+
+### Record a decision
+
+Refresh the feed and inspect its evidence without opening suspicious URLs:
+
+```bash
+python main.py --mode live
+```
+
+Then sign a decision against an IOC ID in the current `warehouse/ioc_feed.json`:
+
+```bash
+python review.py review \\
+  --ioc-id ioc-000001 \\
+  --decision approve \\
+  --verdict verified_malicious \\
+  --reviewer-id analyst-01 \\
+  --private-key /secure/location/analyst-private.pem \\
+  --evidence CASE-123 \\
+  --rationale "Independent source evidence confirms malicious activity."
+```
+
+Use `--decision reject --verdict benign`, `--decision reject --verdict unknown`, or `--decision revoke` for the corresponding decisions. Every event requires an evidence reference and a rationale. Only live-source IOCs can receive decisions.
+
+The signed event is appended to `review_events.jsonl`. Submit registry and audit-log changes through pull requests. Configure `main` branch protection to require an approving review from a different trusted account as well as the CI checks; status checks alone do not provide independent human review. Do not merge a review-log change until its signature and audit-chain checks pass.
+
+### Audit and trust boundaries
+
+- Ed25519 signatures bind the reviewer, decision, verdict, IOC fingerprint, evidence reference, rationale, timestamp, and previous event hash.
+- The complete log is verified before any blocklist output is written. Invalid signatures, altered entries, sequence gaps, or broken hash links fail closed.
+- The latest valid event per normalized IOC controls its state. Revoke returns it to the candidate queue.
+- A lock file prevents simultaneous local writers. If a process crashes and leaves a stale lock, investigate that no writer is active before removing it.
+- The hash chain detects edits and middle-entry deletion, but cannot independently detect deletion of the final tail. Preserve Git history, require independent PR review, and retain external backups/checkpoints for stronger audit guarantees.
+- Key revocation disables future signing. Historical signatures remain verifiable against the registered public key; do not delete retired public keys from the registry.
+- The system does not automatically deploy blocklists. Human review and operational approval remain separate from any downstream enforcement.
+
 ## Tests and security checks
 
 Run the local test suite:
