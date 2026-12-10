@@ -106,15 +106,15 @@ def test_feed_metadata_and_count(tmp_path):
     assert len(feed["iocs"]) == 1
 
 
-def test_blocklist_requires_both_analyst_approval_and_verification(tmp_path):
+def test_mutable_status_fields_never_promote_iocs(tmp_path):
     records = [
         {"value":"pending.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"unverified"},
         {"value":"not-approved.test","type":"domain","data_origin":"live","analyst_status":"pending_review","status":"verified_malicious"},
-        {"value":"approved.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"verified_malicious"},
+        {"value":"forged-approval.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"verified_malicious"},
     ]
     build_outputs(records, tmp_path, "live")
-    assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == "approved.test\n"
-
+    assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
+    assert len(json.loads((tmp_path / "blocklist_candidates.json").read_text(encoding="utf-8"))) == 3
 
 def test_generated_feed_matches_json_schema(tmp_path):
     records = enrich_records([{
