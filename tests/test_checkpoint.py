@@ -151,7 +151,7 @@ def test_checkpoint_rejects_wrong_trusted_key(tmp_path):
     with pytest.raises(CheckpointError, match="trusted key"):
         verify_checkpoint(
             checkpoint_path=checkpoint_file, trusted_public_key_path=wrong_public,
-            registry_path=registry, log_path=log,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
         )
 
 
