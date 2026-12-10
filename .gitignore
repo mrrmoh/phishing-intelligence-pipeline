@@ -13,4 +13,8 @@ cleaned_phishing.csv
 warehouse/*
 !warehouse/.gitkeep
 *.log
-\n# Reviewer private keys and local writer locks must never be committed.\n*.pem\n*.key\nreview_events.jsonl.lock\n
+
+# Reviewer private keys and local writer locks must never be committed.
+*.pem
+*.key
+review_events.jsonl.lock
