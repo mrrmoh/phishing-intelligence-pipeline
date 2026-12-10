@@ -1,0 +1,176 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from analyzer import build_outputs
+from review import (
+    ReviewError,
+    append_review_event,
+    generate_reviewer_key,
+    verify_review_log,
+)
+
+
+def setup_reviewer(tmp_path):
+    private_key = tmp_path / "analyst-private.pem"
+    public = generate_reviewer_key(private_key)
+    registry = tmp_path / "reviewers.json"
+    registry.write_text(json.dumps({
+        "reviewers": [{
+            "reviewer_id": "analyst-1",
+            **public,
+            "active": True,
+        }]
+    }), encoding="utf-8")
+    log = tmp_path / "review_events.jsonl"
+    log.write_text("", encoding="utf-8")
+    return private_key, registry, log
+
+
+def live_ioc(value="malicious-example.test"):
+    return {
+        "id": "ioc-000001",
+        "type": "domain",
+        "value": value,
+        "source": {"name": "URLhaus", "url": "https://urlhaus.abuse.ch/"},
+        "source_record_id": "feed-123",
+        "data_origin": "live",
+        "collected_at": "2026-12-01T00:00:00+00:00",
+        "status": "unverified",
+        "analyst_status": "pending_review",
+    }
+
+
+def add_decision(ioc, private_key, registry, log, decision="approve", verdict="verified_malicious"):
+    return append_review_event(
+        ioc,
+        decision=decision,
+        verdict=verdict,
+        reviewer_id="analyst-1",
+        private_key_path=private_key,
+        registry_path=registry,
+        log_path=log,
+        evidence="https://case-management.example/case/123",
+        rationale="Correlated source evidence confirms this indicator is malicious.",
+    )
+
+
+def test_signed_approval_is_required_for_blocklist_promotion(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    ioc = live_ioc()
+    add_decision(ioc, private_key, registry, log)
+
+    summary = build_outputs(
+        [ioc], tmp_path / "out", "live",
+        reviewer_registry_path=registry, review_log_path=log,
+    )
+
+    assert (tmp_path / "out" / "approved_blocklist.txt").read_text() == "malicious-example.test\n"
+    assert json.loads((tmp_path / "out" / "blocklist_candidates.json").read_text()) == []
+    assert summary["approved_blocklist_entries"] == 1
+    assert summary["signed_review_decisions"] == 1
+
+
+def test_tampered_audit_event_fails_closed(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+    event = json.loads(log.read_text().strip())
+    event["rationale"] = "Edited after the reviewer signed this record."
+    log.write_text(json.dumps(event) + "\n", encoding="utf-8")
+
+    with pytest.raises(ReviewError, match="hash mismatch|signature"):
+        verify_review_log(registry, log)
+
+
+def test_revocation_removes_approval_and_returns_ioc_to_review_queue(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    ioc = live_ioc()
+    add_decision(ioc, private_key, registry, log)
+    add_decision(ioc, private_key, registry, log, decision="revoke", verdict=None)
+
+    summary = build_outputs(
+        [ioc], tmp_path / "out", "live",
+        reviewer_registry_path=registry, review_log_path=log,
+    )
+
+    assert (tmp_path / "out" / "approved_blocklist.txt").read_text() == ""
+    assert len(json.loads((tmp_path / "out" / "blocklist_candidates.json").read_text())) == 1
+    assert summary["revoked_review_decisions"] == 1
+
+
+def test_rejection_does_not_enter_approved_blocklist(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    ioc = live_ioc()
+    add_decision(ioc, private_key, registry, log, decision="reject", verdict="benign")
+
+    build_outputs(
+        [ioc], tmp_path / "out", "live",
+        reviewer_registry_path=registry, review_log_path=log,
+    )
+
+    assert (tmp_path / "out" / "approved_blocklist.txt").read_text() == ""
+    assert json.loads((tmp_path / "out" / "blocklist_candidates.json").read_text()) == []
+
+
+def test_sample_ioc_cannot_be_approved(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    sample = {**live_ioc(), "data_origin": "sample"}
+
+    with pytest.raises(ReviewError, match="Only live-source"):
+        add_decision(sample, private_key, registry, log)
+
+
+def test_wrong_private_key_cannot_sign_for_registered_reviewer(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    wrong_key = tmp_path / "wrong-private.pem"
+    generate_reviewer_key(wrong_key)
+
+    with pytest.raises(ReviewError, match="does not match"):
+        append_review_event(
+            live_ioc(), decision="approve", verdict="verified_malicious",
+            reviewer_id="analyst-1", private_key_path=wrong_key,
+            registry_path=registry, log_path=log,
+            evidence="https://case.example/123",
+            rationale="Independent evidence supports a malicious verdict.",
+        )
+
+
+def test_key_generation_refuses_to_overwrite_private_key(tmp_path):
+    private_key = tmp_path / "analyst-private.pem"
+    generate_reviewer_key(private_key)
+    original = private_key.read_bytes()
+
+    with pytest.raises(ReviewError, match="overwrite"):
+        generate_reviewer_key(private_key)
+
+    assert private_key.read_bytes() == original
+
+
+def test_revoked_reviewer_cannot_create_new_decisions(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    payload = json.loads(registry.read_text(encoding="utf-8"))
+    payload["reviewers"][0]["active"] = False
+    registry.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ReviewError, match="not registered as active"):
+        add_decision(live_ioc(), private_key, registry, log)
+
+
+def test_invalid_review_log_clears_stale_approved_output(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+    event = json.loads(log.read_text(encoding="utf-8").strip())
+    event["rationale"] = "Tampered evidence after signature."
+    log.write_text(json.dumps(event) + "\\n", encoding="utf-8")
+    output = tmp_path / "out"
+    output.mkdir()
+    (output / "approved_blocklist.txt").write_text("stale-indicator.test\\n", encoding="utf-8")
+
+    with pytest.raises(ReviewError):
+        build_outputs(
+            [live_ioc()], output, "live",
+            reviewer_registry_path=registry, review_log_path=log,
+        )
+
+    assert (output / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
