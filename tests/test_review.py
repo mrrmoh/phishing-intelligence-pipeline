@@ -4,14 +4,15 @@ from pathlib import Path
 import pytest
 
 from analyzer import build_outputs
-PASSPHRASE = "test-review-passphrase-2026"
-
 from review import (
     ReviewError,
     append_review_event,
     generate_reviewer_key,
     verify_review_log,
 )
+
+
+PASSPHRASE = "test-review-passphrase-2026"
 
 
 def setup_reviewer(tmp_path):
@@ -177,3 +178,18 @@ def test_invalid_review_log_clears_stale_approved_output(tmp_path):
         )
 
     assert (output / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
+
+
+def test_encrypted_private_key_rejects_wrong_passphrase(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    assert b"ENCRYPTED PRIVATE KEY" in private_key.read_bytes()
+
+    with pytest.raises(ReviewError, match="Cannot load reviewer private key"):
+        append_review_event(
+            live_ioc(), decision="approve", verdict="verified_malicious",
+            reviewer_id="analyst-1", private_key_path=private_key,
+            private_key_password="wrong-passphrase-value",
+            registry_path=registry, log_path=log,
+            evidence="CASE-124",
+            rationale="Independent evidence supports a malicious verdict.",
+        )
