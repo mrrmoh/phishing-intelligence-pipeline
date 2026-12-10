@@ -16,7 +16,10 @@ This document records the implementation currently present on `main`, the verifi
 - Source record IDs are retained through normalization and enrichment when supplied.
 - Provenance-labelled IOC feed and JSON Schema v1.0.0.
 - Separate observed feed, blocklist-candidate output, approved blocklist output, threat summary, and rejected-record output.
-- Approved blocklist output requires both `analyst_status=approved` and `status=verified_malicious`.
+- Blocklist promotion is driven by Ed25519-signed analyst decisions in a hash-linked audit log; mutable IOC status fields alone cannot promote records.
+- Signed approvals bind a reviewer key, IOC fingerprint, verdict, evidence reference, rationale, timestamp, and previous audit-event hash. Latest decision wins; revocation removes an approval.
+- Sample-origin IOCs cannot receive signed review decisions or enter the approved blocklist.
+- Reviewer public keys are maintained in a trusted registry; private keys are generated locally and excluded from version control.
 - Output content is serialized and staged before destination files are replaced. Replacement is atomic per file, not transactional across the complete set of artifacts.
 - GitHub Actions CI runs tests, `pip-audit` against runtime dependencies, Bandit against the selected Python files, the sample pipeline, and artifact upload.
 - GitHub Actions are pinned to immutable commit SHAs; checkout credentials are not persisted.
@@ -46,11 +49,18 @@ This document records the implementation currently present on `main`, the verifi
 - Timestamp validation checks syntax and timezone handling; it does not establish that source timestamps are truthful.
 - No calibrated risk score or confidence is emitted.
 - Brand-name matching is a weak heuristic and is not evidence of maliciousness.
-- Analyst approval fields are not backed by an authenticated review workflow, reviewer identity verification, or a tamper-evident audit trail.
+- The signed-review implementation establishes key-based attribution and integrity, but a registered reviewer ID is not independent proof of a person's real-world identity. Maintainers must verify identity and key ownership out of band.
+- The hash chain detects edits and middle-entry deletion but cannot detect truncation of the final tail by itself. Preserve protected Git history and external checkpoints/backups.
+- Independent human review is only enforced if `main` branch protection requires an approving review from a different trusted account; this setting must be verified in GitHub.
+- A stale local audit-log lock after a crash requires manual investigation before removal.
 - Output files are replaced atomically one at a time; an operating-system failure during a multi-file replacement can leave artifacts from different generations.
 - The project has not undergone a full independent penetration test, comprehensive secret review, or Windows validation.
 - Dependency and static-analysis tools cover known dependency advisories and selected Python security patterns; they do not prove the application is secure.
 - No automated blocklist deployment is configured or recommended.
+
+## Signed review verification status
+
+PR implementation is in progress. The new review module, registry, audit log, CLI, analyzer integration, regression tests, and CI security coverage must all pass on the final PR head before merge. Until then, do not use the new workflow for operational approvals.
 
 ## Safe-use guidance
 
