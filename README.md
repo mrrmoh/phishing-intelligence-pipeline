@@ -21,7 +21,7 @@ Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-# Windows PowerShell: .\\.venv\\Scripts\\Activate.ps1
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 ```
@@ -96,13 +96,13 @@ python main.py --mode live
 Then sign a decision against an IOC ID in the current `warehouse/ioc_feed.json`:
 
 ```bash
-python review.py review \\
-  --ioc-id ioc-000001 \\
-  --decision approve \\
-  --verdict verified_malicious \\
-  --reviewer-id analyst-01 \\
-  --private-key /secure/location/analyst-private.pem \\
-  --evidence CASE-123 \\
+python review.py review \
+  --ioc-id ioc-000001 \
+  --decision approve \
+  --verdict verified_malicious \
+  --reviewer-id analyst-01 \
+  --private-key /secure/location/analyst-private.pem \
+  --evidence CASE-123 \
   --rationale "Independent source evidence confirms malicious activity."
 ```
 
