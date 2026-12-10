@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import review
 
 from analyzer import build_outputs
 from review import (
@@ -193,3 +194,28 @@ def test_encrypted_private_key_rejects_wrong_passphrase(tmp_path):
             evidence="CASE-124",
             rationale="Independent evidence supports a malicious verdict.",
         )
+
+
+def test_review_cli_signs_the_selected_feed_record(tmp_path, monkeypatch, capsys):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    feed = tmp_path / "ioc_feed.json"
+    feed.write_text(json.dumps({"iocs": [live_ioc()]}), encoding="utf-8")
+    monkeypatch.setattr(review, "getpass", lambda _prompt: PASSPHRASE)
+    monkeypatch.setattr("sys.argv", [
+        "review.py", "review",
+        "--ioc-id", "ioc-000001",
+        "--decision", "approve",
+        "--verdict", "verified_malicious",
+        "--reviewer-id", "analyst-1",
+        "--private-key", str(private_key),
+        "--registry", str(registry),
+        "--log", str(log),
+        "--feed", str(feed),
+        "--evidence", "CASE-CLI-1",
+        "--rationale", "Evidence from independent sources confirms malicious activity.",
+    ])
+
+    assert review.main() == 0
+    assert "event_hash" in capsys.readouterr().out
+    latest = verify_review_log(registry, log)
+    assert next(iter(latest.values()))["decision"] == "approve"
