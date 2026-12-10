@@ -19,7 +19,8 @@ This document records the implementation currently present on `main`, the verifi
 - Blocklist promotion is driven by Ed25519-signed analyst decisions in a hash-linked audit log; mutable IOC status fields alone cannot promote records.
 - Signed approvals bind a reviewer key, IOC fingerprint, verdict, evidence reference, rationale, timestamp, and previous audit-event hash. Latest decision wins; revocation removes an approval.
 - Sample-origin IOCs cannot receive signed review decisions or enter the approved blocklist.
-- Reviewer public keys are maintained in a trusted registry; private keys are generated locally and excluded from version control.
+- Reviewer public keys are maintained in a trusted registry; Ed25519 private keys are generated locally, encrypted with a passphrase, and excluded from version control.
+- The review CLI can independently verify the complete signed audit chain and report its current decision summary; CI runs this verification on every change.
 - Output content is serialized and staged before destination files are replaced. Replacement is atomic per file, not transactional across the complete set of artifacts.
 - GitHub Actions CI runs tests, `pip-audit` against runtime dependencies, Bandit against the selected Python files, the sample pipeline, and artifact upload.
 - GitHub Actions are pinned to immutable commit SHAs; checkout credentials are not persisted.
