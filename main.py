@@ -19,7 +19,12 @@ def run_pipeline(mode: str, output_dir: Path) -> int:
         cleaned, rejected = process_records(raw)
         enriched = enrich_records(cleaned)
         summary = build_outputs(
-            enriched, output_dir, data_origin=mode, rejected_records=rejected
+            enriched,
+            output_dir,
+            data_origin=mode,
+            rejected_records=rejected,
+            reviewer_registry_path=BASE_DIR / "reviewers.json",
+            review_log_path=BASE_DIR / "review_events.jsonl",
         )
         print(json.dumps({"mode": mode, **summary, "rejected_records": len(rejected)}, indent=2))
         return 0
