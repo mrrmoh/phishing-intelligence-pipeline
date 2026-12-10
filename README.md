@@ -143,7 +143,7 @@ The command prompts for the private-key passphrase, verifies the entire review l
 Verify a later log against that checkpoint:
 
 ```bash
-python checkpoint.py verify --checkpoint /secure/external-audit/checkpoint-000001.json --trusted-public-key /secure/trusted/checkpoint-public.pem --registry reviewers.json --log review_events.jsonl
+python checkpoint.py verify --checkpoint /secure/external-audit/checkpoint-000001.json --trusted-public-key /secure/trusted/checkpoint-public.pem --repository mrrmoh/phishing-intelligence-pipeline --registry reviewers.json --log review_events.jsonl
 ```
 
 Verification fails if the checkpoint signature is invalid, the current log is invalid, the log is shorter than the checkpoint, or the recorded chain tip is not present at its original sequence. A longer valid log is accepted and the output reports the number of later events.
