@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from analyzer import build_outputs
+PASSPHRASE = "test-review-passphrase-2026"
+
 from review import (
     ReviewError,
     append_review_event,
@@ -14,7 +16,7 @@ from review import (
 
 def setup_reviewer(tmp_path):
     private_key = tmp_path / "analyst-private.pem"
-    public = generate_reviewer_key(private_key)
+    public = generate_reviewer_key(private_key, PASSPHRASE)
     registry = tmp_path / "reviewers.json"
     registry.write_text(json.dumps({
         "reviewers": [{
@@ -49,6 +51,7 @@ def add_decision(ioc, private_key, registry, log, decision="approve", verdict="v
         verdict=verdict,
         reviewer_id="analyst-1",
         private_key_path=private_key,
+        private_key_password=PASSPHRASE,
         registry_path=registry,
         log_path=log,
         evidence="https://case-management.example/case/123",
@@ -124,13 +127,13 @@ def test_sample_ioc_cannot_be_approved(tmp_path):
 def test_wrong_private_key_cannot_sign_for_registered_reviewer(tmp_path):
     private_key, registry, log = setup_reviewer(tmp_path)
     wrong_key = tmp_path / "wrong-private.pem"
-    generate_reviewer_key(wrong_key)
+    generate_reviewer_key(wrong_key, PASSPHRASE)
 
     with pytest.raises(ReviewError, match="does not match"):
         append_review_event(
             live_ioc(), decision="approve", verdict="verified_malicious",
             reviewer_id="analyst-1", private_key_path=wrong_key,
-            registry_path=registry, log_path=log,
+            private_key_password=PASSPHRASE, registry_path=registry, log_path=log,
             evidence="https://case.example/123",
             rationale="Independent evidence supports a malicious verdict.",
         )
@@ -138,11 +141,11 @@ def test_wrong_private_key_cannot_sign_for_registered_reviewer(tmp_path):
 
 def test_key_generation_refuses_to_overwrite_private_key(tmp_path):
     private_key = tmp_path / "analyst-private.pem"
-    generate_reviewer_key(private_key)
+    generate_reviewer_key(private_key, PASSPHRASE)
     original = private_key.read_bytes()
 
     with pytest.raises(ReviewError, match="overwrite"):
-        generate_reviewer_key(private_key)
+        generate_reviewer_key(private_key, PASSPHRASE)
 
     assert private_key.read_bytes() == original
 
