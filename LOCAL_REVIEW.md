@@ -61,11 +61,11 @@ This document records the implementation currently present on `main`, the verifi
 
 ## Signed review verification status
 
-PR implementation is in progress. The new review module, registry, audit log, CLI, analyzer integration, regression tests, and CI security coverage must all pass on the final PR head before merge. Until then, do not use the new workflow for operational approvals.
+PR #18 added signed analyst decisions and passed pull-request and post-merge Python CI and CodeQL checks. PR #19 added passphrase-encrypted reviewer keys and CLI signing coverage; its pull-request and post-merge checks passed. PR #20 added a standalone audit verification command and CI enforcement; its pull-request and post-merge Python CI and CodeQL checks passed. Python CI completed with 41 tests, a clean dependency audit, Bandit, signed-log verification, and sample-artifact generation.
 
 ## Safe-use guidance
 
-Treat collected indicators as unverified observations until independently reviewed. Do not visit or resolve suspicious URLs as part of routine processing. Do not deploy generated blocklists directly to production. Require an authenticated, attributable, auditable human approval process before any future promotion of indicators into operational controls. Respect source terms, rate limits, and applicable laws.
+Treat collected indicators as unverified observations until independently reviewed. Do not visit or resolve suspicious URLs as part of routine processing. Do not deploy generated blocklists directly to production. Require out-of-band reviewer identity validation, registered signing keys, signed decisions, and an independent GitHub pull-request approval before promoting indicators into operational controls. Respect source terms, rate limits, and applicable laws.
 
 ## Repository protection
 
