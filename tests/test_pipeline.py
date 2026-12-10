@@ -91,7 +91,9 @@ def test_analyzer_never_promotes_observed_to_approved(tmp_path):
     }])
     build_outputs(records, tmp_path, "sample")
     assert (tmp_path / "approved_blocklist.txt").read_text() == ""
-    assert json.loads((tmp_path / "blocklist_candidates.json").read_text()) == []
+    candidates = json.loads((tmp_path / "blocklist_candidates.json").read_text())
+    assert len(candidates) == 1
+    assert candidates[0]["value"] == "demo.test"
 
 
 def test_feed_metadata_and_count(tmp_path):
