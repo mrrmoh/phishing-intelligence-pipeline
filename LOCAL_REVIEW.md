@@ -30,14 +30,16 @@ This document records the implementation currently present on `main`, the verifi
 
 ## Verification evidence
 
-The following results are recorded from the repository's recent pull-request and main-branch GitHub Actions runs. Update this record after the checkpoint implementation PR has completed its checks and merged:
+The following results are recorded from the repository's recent pull-request and main-branch GitHub Actions runs:
 
 - PR #18 introduced signed analyst decisions, a trusted public-key registry, and the hash-linked review event log. Its Python CI and CodeQL checks passed on the pull request and after merge.
 - PR #19 added passphrase-encrypted Ed25519 private keys and interactive passphrase handling. Its Python CI and CodeQL checks passed on the pull request and after merge. The dependency audit was clean after the cryptography dependency update.
 - PR #20 added standalone signed audit-log verification and CI enforcement. Its Python CI and CodeQL checks passed on the pull request and after merge.
-- PR #21 aligned the README and this review document with the signed-review architecture. Its pull-request checks passed. After merge, the Python pipeline passed with 41 tests, `pip-audit` reported no known vulnerabilities, Bandit and sample-artifact generation completed, and the post-merge CodeQL analysis succeeded.
+- PR #21 aligned the README and review guidance with the signed-review architecture. Its pull-request and post-merge Python and CodeQL checks passed; post-merge Python CI completed with 41 tests and a clean dependency audit.
+- PR #22 documented external checkpoint preservation and corrected stale signed-review guidance. Its pull-request Python and CodeQL checks passed; post-merge Python and CodeQL checks also passed.
+- PR #23 added `checkpoint.py`, a dedicated encrypted Ed25519 checkpoint key workflow, signed checkpoint creation, and verification against a separately provisioned trusted public key. Verification checks repository identity and proves the checkpoint chain tip remains at its recorded sequence in the current verified log. The pull-request and post-merge Python and CodeQL checks passed. Post-merge Python CI completed with **49 tests**, a clean `pip-audit` result, Bandit, signed-review verification, sample pipeline execution, and artifact upload.
 
-These are point-in-time checks of the commits tested. They do not establish live-source reliability, reviewer identity, operational monitoring, or production suitability.
+These are point-in-time checks of the commits tested. They do not establish live-source reliability, reviewer identity, operational monitoring, configured immutable storage, or production suitability.
 
 ## Known limitations and operational gaps
 
@@ -47,7 +49,7 @@ These are point-in-time checks of the commits tested. They do not establish live
 - No calibrated risk score or confidence is emitted.
 - Brand-name matching is a weak heuristic and is not evidence of maliciousness.
 - The signed-review implementation establishes key-based attribution and integrity, but a registered reviewer ID is not independent proof of a person's real-world identity. Maintainers must verify identity and key ownership out of band.
-- A signed checkpoint can detect tail truncation only when the checkpoint file and trusted public key are retained independently of the repository and the verifier uses the independently provisioned key. The CLI does not configure remote storage, immutability, or retention controls.
+- A signed checkpoint can detect tail truncation only when the checkpoint file and trusted public key are retained independently of the repository and the verifier uses the independently provisioned key. The CLI does not configure remote storage, immutability, or retention controls. No checkpoint signing key has been provisioned and no external checkpoint has yet been created or archived for this repository.
 - Independent human review is only enforced if `main` branch protection requires an approving review from a different trusted account; this setting must be verified in GitHub.
 - A stale local audit-log lock after a crash requires manual investigation before removal.
 - Output files are replaced atomically one at a time; an operating-system failure during a multi-file replacement can leave artifacts from different generations.
