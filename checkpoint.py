@@ -166,6 +166,7 @@ def verify_checkpoint(
     trusted_public_key_path: Path,
     registry_path: Path,
     log_path: Path,
+    expected_repository: str,
 ) -> dict[str, Any]:
     """Verify checkpoint signature and prove its chain tip remains in current log."""
     try:
@@ -185,10 +186,14 @@ def verify_checkpoint(
         raise CheckpointError("Checkpoint fields or schema version are invalid")
     if not isinstance(payload.get("repository"), str) or not REPOSITORY_PATTERN.fullmatch(payload["repository"]):
         raise CheckpointError("Checkpoint repository is invalid")
+    if not REPOSITORY_PATTERN.fullmatch(expected_repository) or payload["repository"] != expected_repository:
+        raise CheckpointError("Checkpoint repository does not match the expected repository")
     if not isinstance(payload.get("commit_sha"), str) or not COMMIT_PATTERN.fullmatch(payload["commit_sha"]):
         raise CheckpointError("Checkpoint commit SHA is invalid")
     if type(payload.get("events_verified")) is not int or payload["events_verified"] < 0:
         raise CheckpointError("Checkpoint event count is invalid")
+    if payload["events_verified"] == 0 and payload["chain_tip"] != GENESIS_HASH:
+        raise CheckpointError("An empty checkpoint must use the genesis chain tip")
     if not isinstance(payload.get("chain_tip"), str) or not re.fullmatch(r"[0-9a-f]{64}", payload["chain_tip"]):
         raise CheckpointError("Checkpoint chain tip is invalid")
     try:
@@ -255,6 +260,7 @@ def main() -> int:
 
     verify = commands.add_parser("verify", help="Verify a trusted checkpoint against the current review log")
     verify.add_argument("--checkpoint", type=Path, required=True)
+    verify.add_argument("--repository", required=True, help="Expected owner/name repository identity")
     verify.add_argument("--trusted-public-key", type=Path, required=True)
     verify.add_argument("--registry", type=Path, default=Path("reviewers.json"))
     verify.add_argument("--log", type=Path, default=Path("review_events.jsonl"))
@@ -280,6 +286,7 @@ def main() -> int:
                 checkpoint_path=args.checkpoint,
                 trusted_public_key_path=args.trusted_public_key,
                 registry_path=args.registry, log_path=args.log,
+                expected_repository=args.repository,
             ), indent=2))
         return 0
     except (CheckpointError, OSError, ReviewError) as exc:
