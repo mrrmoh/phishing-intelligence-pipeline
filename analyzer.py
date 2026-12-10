@@ -75,7 +75,7 @@ def build_outputs(
     for ioc in iocs:
         fingerprint = ioc_fingerprint(ioc)
         event = latest_reviews.get(fingerprint)
-        if event is None or event["decision"] == "revoke":
+        if event is None:
             candidates.append(ioc)
             continue
         if event["decision"] == "approve" and event["verdict"] == "verified_malicious":
@@ -86,6 +86,7 @@ def build_outputs(
             rejected_review_count += 1
         elif event["decision"] == "revoke":
             revoked_count += 1
+            candidates.append(ioc)
 
     summary = {
         "generated_at": observed["feed_metadata"]["generated_at"],
