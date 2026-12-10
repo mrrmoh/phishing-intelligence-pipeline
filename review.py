@@ -277,6 +277,7 @@ def append_review_event(
             sequence = len(log_path.read_text(encoding="utf-8").splitlines()) + 1
         else:
             sequence = 1
+            previous_hash = GENESIS_HASH
 
         payload = {
             "schema_version": 1,
