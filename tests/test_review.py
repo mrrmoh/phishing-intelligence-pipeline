@@ -245,7 +245,7 @@ def test_verify_cli_reports_signed_audit_chain_summary(tmp_path, monkeypatch, ca
 def test_verify_cli_returns_failure_for_tampered_log(tmp_path, monkeypatch, capsys):
     private_key, registry, log = setup_reviewer(tmp_path)
     add_decision(live_ioc(), private_key, registry, log)
-    log.write_text(log.read_text(encoding="utf-8").replace("Independent", "Modified"), encoding="utf-8")
+    log.write_text(log.read_text(encoding="utf-8").replace("Correlated", "Modified"), encoding="utf-8")
     monkeypatch.setattr("sys.argv", [
         "review.py", "verify",
         "--registry", str(registry),
