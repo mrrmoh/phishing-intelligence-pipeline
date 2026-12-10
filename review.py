@@ -337,9 +337,27 @@ def main() -> int:
     review.add_argument("--log", type=Path, default=Path("review_events.jsonl"))
     review.add_argument("--evidence", required=True)
     review.add_argument("--rationale", required=True)
+    verify = subparsers.add_parser("verify", help="Verify the complete signed review audit log")
+    verify.add_argument("--registry", type=Path, default=Path("reviewers.json"))
+    verify.add_argument("--log", type=Path, default=Path("review_events.jsonl"))
     args = parser.parse_args()
 
     try:
+        if args.command == "verify":
+            latest = verify_review_log(args.registry, args.log)
+            lines = args.log.read_bytes().splitlines()
+            decisions = [event["decision"] for event in latest.values()]
+            chain_tip = json.loads(lines[-1])["event_hash"] if lines else GENESIS_HASH
+            print(json.dumps({
+                "verified": True,
+                "events_verified": len(lines),
+                "iocs_with_review_history": len(latest),
+                "currently_approved": decisions.count("approve"),
+                "rejected": decisions.count("reject"),
+                "revoked": decisions.count("revoke"),
+                "chain_tip": chain_tip,
+            }, indent=2))
+            return 0
         if args.command == "keygen":
             passphrase = getpass("Create private-key passphrase (12+ characters): ")
             confirmation = getpass("Confirm private-key passphrase: ")
