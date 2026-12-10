@@ -6,6 +6,7 @@ registered through the repository's normal trusted change-review process.
 from __future__ import annotations
 
 import argparse
+from getpass import getpass
 import base64
 import hashlib
 import json
@@ -57,14 +58,16 @@ def _key_id(public_key: Ed25519PublicKey) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
-def generate_reviewer_key(private_key_path: Path) -> dict[str, str]:
-    """Create a new private key without overwriting an existing file."""
+def generate_reviewer_key(private_key_path: Path, passphrase: str) -> dict[str, str]:
+    """Create an encrypted private key without overwriting an existing file."""
+    if not isinstance(passphrase, str) or len(passphrase) < 12 or len(passphrase) > 1024:
+        raise ReviewError("Private-key passphrase must be between 12 and 1024 characters")
     private_key_path.parent.mkdir(parents=True, exist_ok=True)
     private_key = Ed25519PrivateKey.generate()
     private_bytes = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
+        encryption_algorithm=serialization.BestAvailableEncryption(passphrase.encode("utf-8")),
     )
     try:
         descriptor = os.open(
@@ -223,6 +226,7 @@ def append_review_event(
     verdict: str | None,
     reviewer_id: str,
     private_key_path: Path,
+    private_key_password: str,
     registry_path: Path,
     log_path: Path,
     evidence: str,
@@ -244,13 +248,15 @@ def append_review_event(
     if not isinstance(rationale, str) or len(rationale.strip()) < 20 or len(rationale) > 2000:
         raise ReviewError("Rationale must be between 20 and 2000 characters")
 
+    if not isinstance(private_key_password, str) or len(private_key_password) < 12:
+        raise ReviewError("Private-key passphrase must be at least 12 characters")
     registry = _load_registry(registry_path)
     reviewer = registry.get(reviewer_id)
     if reviewer is None or not reviewer["active"]:
         raise ReviewError("Reviewer is not registered as active")
     try:
         private_key = serialization.load_pem_private_key(
-            private_key_path.read_bytes(), password=None
+            private_key_path.read_bytes(), password=private_key_password.encode("utf-8")
         )
     except (OSError, ValueError, TypeError) as exc:
         raise ReviewError(f"Cannot load reviewer private key: {exc}") from exc
@@ -335,15 +341,21 @@ def main() -> int:
 
     try:
         if args.command == "keygen":
-            print(json.dumps(generate_reviewer_key(args.private_key), indent=2))
+            passphrase = getpass("Create private-key passphrase (12+ characters): ")
+            confirmation = getpass("Confirm private-key passphrase: ")
+            if passphrase != confirmation:
+                raise ReviewError("Passphrases do not match")
+            print(json.dumps(generate_reviewer_key(args.private_key, passphrase), indent=2))
             return 0
         payload = json.loads(args.feed.read_text(encoding="utf-8"))
         matches = [item for item in payload["iocs"] if item.get("id") == args.ioc_id]
         if len(matches) != 1:
             raise ReviewError("IOC ID must match exactly one record in the current feed")
+        passphrase = getpass("Reviewer private-key passphrase: ")
         event_hash = append_review_event(
             matches[0], decision=args.decision, verdict=args.verdict,
             reviewer_id=args.reviewer_id, private_key_path=args.private_key,
+            private_key_password=passphrase,
             registry_path=args.registry, log_path=args.log,
             evidence=args.evidence, rationale=args.rationale,
         )
