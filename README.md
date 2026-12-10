@@ -62,13 +62,13 @@ The pipeline no longer trusts editable `analyst_status` or `status` fields to pr
 
 ### Provision a reviewer
 
-Generate a key pair on the reviewer's trusted device:
+Generate an encrypted key pair on the reviewer's trusted device. The CLI prompts for a passphrase twice; use a strong unique passphrase of at least 12 characters:
 
 ```bash
 python review.py keygen --private-key /secure/location/analyst-private.pem
 ```
 
-The command prints a public-key record containing `key_id` and `public_key`. Keep the private key outside the repository and backups that are not appropriately protected. Never paste it into an issue, pull request, chat, or repository secret. The public record must be added to `reviewers.json` with a unique `reviewer_id` and `"active": true`, through a separately reviewed repository change:
+The command prints a public-key record containing `key_id` and `public_key`. The private key is encrypted at rest and the passphrase is prompted interactively (never supplied as a command-line argument). Keep the private key outside the repository, store it on an encrypted device, and maintain a secure backup. Never paste it or its passphrase into an issue, pull request, chat, or repository secret. The review command also prompts for the passphrase when signing. The public record must be added to `reviewers.json` with a unique `reviewer_id` and `"active": true`, through a separately reviewed repository change:
 
 ```json
 {
