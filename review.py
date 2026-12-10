@@ -42,7 +42,7 @@ def ioc_fingerprint(ioc: dict[str, Any]) -> str:
     """Stable identity for the normalized IOC value, independent of feed row order."""
     ioc_type = ioc.get("type")
     value = ioc.get("value")
-    if ioc_type not in VALID_TYPES or not isinstance(value, str) or not value:
+    if not isinstance(ioc_type, str) or ioc_type not in VALID_TYPES or not isinstance(value, str) or not value:
         raise ReviewError("IOC must have a supported type and non-empty normalized value")
     return hashlib.sha256(
         _canonical_json({"type": ioc_type, "value": value})
@@ -100,7 +100,7 @@ def generate_reviewer_key(private_key_path: Path) -> dict[str, str]:
 def _load_registry(path: Path) -> dict[str, dict[str, Any]]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeError) as exc:
         raise ReviewError(f"Cannot read reviewer registry: {exc}") from exc
     entries = payload.get("reviewers") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
@@ -153,7 +153,7 @@ def verify_review_log(
             raise ReviewError(f"Blank audit-log entry at line {line_number}")
         try:
             event = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ReviewError(f"Invalid JSON in audit log at line {line_number}") from exc
         if not isinstance(event, dict):
             raise ReviewError(f"Invalid audit-log object at line {line_number}")
@@ -164,9 +164,12 @@ def verify_review_log(
                    if key not in {"signature", "event_hash"}}
         if (
             payload.get("schema_version") != 1
+            or type(payload.get("sequence")) is not int
             or payload.get("sequence") != line_number
             or payload.get("previous_hash") != previous_hash
+            or not isinstance(payload.get("decision"), str)
             or payload.get("decision") not in VALID_DECISIONS
+            or (payload.get("verdict") is not None and not isinstance(payload.get("verdict"), str))
             or payload.get("verdict") not in (VALID_VERDICTS | {None})
         ):
             raise ReviewError(f"Invalid audit chain or event fields at line {line_number}")
