@@ -2,7 +2,7 @@
 
 A Python project demonstrating collection, validation, normalization, provenance tracking, and analyst-oriented processing of phishing indicators of compromise (IOCs).
 
-> **Safety notice:** This project is for defensive research and education. Observed indicators are not automatically considered malicious. The pipeline does not promote an IOC into the approved blocklist unless the record carries both explicit analyst approval and verified-malicious status. The current repository does not provide an authenticated analyst approval workflow or deploy blocklists.
+> **Safety notice:** This project is for defensive research and education. Observed indicators are not automatically considered malicious. Blocklist promotion requires a valid Ed25519-signed reviewer decision for a live-source IOC with a `verified_malicious` verdict. Reviewer identity must be verified out of band and independent pull-request review must be enforced through GitHub branch protection. The project does not deploy blocklists.
 
 ## Features
 
@@ -47,8 +47,8 @@ Live collection uses explicit timeouts and a 5 MiB response limit. Redirects are
 The default output directory is `warehouse/`:
 
 - `ioc_feed.json`: observed, provenance-labelled IOC records.
-- `blocklist_candidates.json`: records explicitly marked for analyst review.
-- `approved_blocklist.txt`: only records marked both `analyst_status=approved` and `status=verified_malicious`.
+- `blocklist_candidates.json`: observed IOCs without a final signed decision, including revoked indicators.
+- `approved_blocklist.txt`: live-source IOCs whose latest valid signed decision is `approve` with a `verified_malicious` verdict. Mutable status fields cannot grant promotion.
 - `threat_summary.json`: aggregate counts.
 - `rejected_records.json`: records rejected during validation.
 
