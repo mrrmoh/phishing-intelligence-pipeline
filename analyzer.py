@@ -50,11 +50,17 @@ def build_outputs(
     output_dir.mkdir(parents=True, exist_ok=True)
     rejected_records = rejected_records or []
     if (reviewer_registry_path is None) != (review_log_path is None):
+        _atomic_write_many(output_dir, {"approved_blocklist.txt": ""})
         raise ReviewError("Reviewer registry and signed review log must be supplied together")
 
     latest_reviews: dict[str, dict[str, Any]] = {}
     if reviewer_registry_path is not None and review_log_path is not None:
-        latest_reviews = verify_review_log(reviewer_registry_path, review_log_path)
+        try:
+            latest_reviews = verify_review_log(reviewer_registry_path, review_log_path)
+        except ReviewError:
+            # Do not leave a previously approved list looking current after audit failure.
+            _atomic_write_many(output_dir, {"approved_blocklist.txt": ""})
+            raise
 
     observed = {
         "schema_version": "1.0.0",
