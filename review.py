@@ -266,17 +266,12 @@ def append_review_event(
 
     try:
         os.close(lock_fd)
-        latest = verify_review_log(registry_path, log_path)
+        if not log_path.exists():
+            log_path.touch(mode=0o600)
+        verify_review_log(registry_path, log_path)
         fingerprint = ioc_fingerprint(ioc)
-        previous_hash = (
-            next(reversed([
-                event["event_hash"] for event in latest.values()
-                if event["sequence"] == sum(1 for _ in log_path.open("rb"))
-            ]), GENESIS_HASH)
-            if log_path.exists() and log_path.stat().st_size else GENESIS_HASH
-        )
         # The chain tip is the last physical event, not the latest event per IOC.
-        if log_path.exists() and log_path.stat().st_size:
+        if log_path.stat().st_size:
             last_line = log_path.read_text(encoding="utf-8").splitlines()[-1]
             previous_hash = json.loads(last_line)["event_hash"]
             sequence = len(log_path.read_text(encoding="utf-8").splitlines()) + 1
