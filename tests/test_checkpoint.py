@@ -1,0 +1,201 @@
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from checkpoint import CheckpointError, create_checkpoint, generate_checkpoint_key, verify_checkpoint
+from review import append_review_event, generate_reviewer_key
+
+
+REVIEW_PASSWORD = "reviewer-test-passphrase-2026"
+CHECKPOINT_PASSWORD = "checkpoint-test-passphrase-2026"
+COMMIT = "a" * 40
+
+
+def setup_logs(tmp_path, event_count=1):
+    reviewer_private = tmp_path / "reviewer-private.pem"
+    public = generate_reviewer_key(reviewer_private, REVIEW_PASSWORD)
+    registry = tmp_path / "reviewers.json"
+    registry.write_text(json.dumps({"reviewers": [{
+        "reviewer_id": "reviewer-test", **public, "active": True
+    }]}), encoding="utf-8")
+    log = tmp_path / "review_events.jsonl"
+    log.write_text("", encoding="utf-8")
+    ioc = {
+        "type": "domain", "value": "example-malware.test", "data_origin": "live",
+        "source": {"name": "test-feed"}, "source_record_id": "test-001",
+    }
+    for _ in range(event_count):
+        append_review_event(
+            ioc, decision="approve", verdict="verified_malicious",
+            reviewer_id="reviewer-test", private_key_path=reviewer_private,
+            private_key_password=REVIEW_PASSWORD, registry_path=registry,
+            log_path=log, evidence="CASE-TEST-001",
+            rationale="Independent corroborating evidence confirms malicious activity.",
+        )
+    return registry, log
+
+
+def setup_checkpoint_key(tmp_path):
+    private = tmp_path / "checkpoint-private.pem"
+    public = tmp_path / "checkpoint-public.pem"
+    key_id = generate_checkpoint_key(private, public, CHECKPOINT_PASSWORD)
+    return private, public, key_id
+
+
+def test_signed_checkpoint_verifies_current_log(tmp_path):
+    registry, log = setup_logs(tmp_path, 2)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "external" / "checkpoint-0002.json"
+
+    created = create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    verified = verify_checkpoint(
+        checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+        registry_path=registry, log_path=log, expected_repository="owner/repository",
+    )
+
+    assert created["events_verified"] == 2
+    assert verified["verified"] is True
+    assert verified["current_events"] == 2
+    assert verified["additional_events_since_checkpoint"] == 0
+
+
+def test_checkpoint_detects_tail_truncation(tmp_path):
+    registry, log = setup_logs(tmp_path, 2)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    log.write_text(log.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+
+    with pytest.raises(CheckpointError, match="shorter than"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
+        )
+
+
+def test_checkpoint_allows_valid_appends_after_checkpoint(tmp_path):
+    registry, log = setup_logs(tmp_path, 1)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    reviewer_private = tmp_path / "reviewer-private.pem"
+    ioc = {
+        "type": "domain", "value": "second-malware.test", "data_origin": "live",
+        "source": {"name": "test-feed"}, "source_record_id": "test-002",
+    }
+    append_review_event(
+        ioc, decision="approve", verdict="verified_malicious",
+        reviewer_id="reviewer-test", private_key_path=reviewer_private,
+        private_key_password=REVIEW_PASSWORD, registry_path=registry,
+        log_path=log, evidence="CASE-TEST-002",
+        rationale="Independent corroborating evidence confirms malicious activity.",
+    )
+
+    result = verify_checkpoint(
+        checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+        registry_path=registry, log_path=log, expected_repository="owner/repository",
+    )
+    assert result["current_events"] == 2
+    assert result["additional_events_since_checkpoint"] == 1
+
+
+def test_checkpoint_rejects_tampered_signature(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    payload = json.loads(checkpoint_file.read_text(encoding="utf-8"))
+    payload["events_verified"] = 99
+    checkpoint_file.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(CheckpointError, match="signature is invalid"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
+        )
+
+
+def test_checkpoint_rejects_wrong_trusted_key(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    _, wrong_public, _ = setup_checkpoint_key(tmp_path / "wrong")
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+
+    with pytest.raises(CheckpointError, match="trusted key"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=wrong_public,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
+        )
+
+
+def test_checkpoint_refuses_overwrite(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, _, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+    with pytest.raises(CheckpointError, match="overwrite"):
+        create_checkpoint(
+            registry_path=registry, log_path=log, private_key_path=private,
+            passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+            commit_sha=COMMIT, output_path=checkpoint_file,
+        )
+
+
+def test_checkpoint_creation_requires_verified_log(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, _, _ = setup_checkpoint_key(tmp_path)
+    log.write_text("tampered\n", encoding="utf-8")
+    with pytest.raises(CheckpointError, match="unverified audit log"):
+        create_checkpoint(
+            registry_path=registry, log_path=log, private_key_path=private,
+            passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+            commit_sha=COMMIT, output_path=tmp_path / "checkpoint.json",
+        )
+
+
+def test_checkpoint_rejects_different_repository_identity(tmp_path):
+    registry, log = setup_logs(tmp_path)
+    private, public, _ = setup_checkpoint_key(tmp_path)
+    checkpoint_file = tmp_path / "checkpoint.json"
+    create_checkpoint(
+        registry_path=registry, log_path=log, private_key_path=private,
+        passphrase=CHECKPOINT_PASSWORD, repository="owner/repository",
+        commit_sha=COMMIT, output_path=checkpoint_file,
+    )
+
+    with pytest.raises(CheckpointError, match="does not match the expected repository"):
+        verify_checkpoint(
+            checkpoint_path=checkpoint_file, trusted_public_key_path=public,
+            registry_path=registry, log_path=log, expected_repository="other/repository",
+        )
