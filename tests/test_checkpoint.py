@@ -111,7 +111,7 @@ def test_checkpoint_allows_valid_appends_after_checkpoint(tmp_path):
 
     result = verify_checkpoint(
         checkpoint_path=checkpoint_file, trusted_public_key_path=public,
-        registry_path=registry, log_path=log,
+        registry_path=registry, log_path=log, expected_repository="owner/repository",
     )
     assert result["current_events"] == 2
     assert result["additional_events_since_checkpoint"] == 1
@@ -133,7 +133,7 @@ def test_checkpoint_rejects_tampered_signature(tmp_path):
     with pytest.raises(CheckpointError, match="signature is invalid"):
         verify_checkpoint(
             checkpoint_path=checkpoint_file, trusted_public_key_path=public,
-            registry_path=registry, log_path=log,
+            registry_path=registry, log_path=log, expected_repository="owner/repository",
         )
 
 
