@@ -254,3 +254,37 @@ def test_verify_cli_returns_failure_for_tampered_log(tmp_path, monkeypatch, caps
 
     assert review.main() == 1
     assert "Review failed:" in capsys.readouterr().err
+
+
+def test_interrupted_final_event_fails_audit_verification(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+
+    # Simulate a process interruption during the next JSONL event write.
+    with log.open("ab") as handle:
+        handle.write(b'{"schema_version": 1')
+
+    with pytest.raises(ReviewError, match="Invalid JSON in audit log"):
+        verify_review_log(registry, log)
+
+
+def test_interrupted_event_blocks_future_appends_without_modifying_log(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+
+    # Simulate an incomplete event left by an interrupted write.
+    with log.open("ab") as handle:
+        handle.write(b'{"schema_version": 1')
+
+    original_log = log.read_bytes()
+
+    with pytest.raises(ReviewError, match="Invalid JSON in audit log"):
+        add_decision(
+            live_ioc("second-malicious-example.test"),
+            private_key,
+            registry,
+            log,
+        )
+
+    assert log.read_bytes() == original_log
+    assert not Path(str(log) + ".lock").exists()
