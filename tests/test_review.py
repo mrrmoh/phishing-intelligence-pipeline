@@ -288,3 +288,33 @@ def test_interrupted_event_blocks_future_appends_without_modifying_log(tmp_path)
 
     assert log.read_bytes() == original_log
     assert not Path(str(log) + ".lock").exists()
+
+
+@pytest.mark.parametrize("ending", [b"", b"\r"])
+def test_append_requires_final_lf_without_modifying_signed_log(tmp_path, ending):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    add_decision(live_ioc(), private_key, registry, log)
+    original = log.read_bytes().removesuffix(b"\n") + ending
+    log.write_bytes(original)
+
+    # The signature is valid, but the record is unsafe to append to.
+    assert len(verify_review_log(registry, log)) == 1
+    with pytest.raises(ReviewError, match="missing final newline"):
+        add_decision(live_ioc("second.test"), private_key, registry, log)
+
+    assert log.read_bytes() == original
+    assert not Path(str(log) + ".lock").exists()
+
+
+def test_append_preserves_crlf_and_unicode_in_signed_event(tmp_path):
+    private_key, registry, log = setup_reviewer(tmp_path)
+    ioc = live_ioc()
+    ioc["source"]["name"] = "First\u2028Second"
+    add_decision(ioc, private_key, registry, log)
+    original = log.read_bytes().replace(b"\n", b"\r\n")
+    log.write_bytes(original)
+
+    add_decision(live_ioc("second.test"), private_key, registry, log)
+
+    assert log.read_bytes().startswith(original)
+    assert len(verify_review_log(registry, log)) == 2

@@ -143,6 +143,14 @@ def verify_review_log(
     registry_path: Path, log_path: Path
 ) -> dict[str, dict[str, Any]]:
     """Verify the complete signed hash chain and return each IOC's latest event."""
+    latest, _, _ = _verify_chain(registry_path, log_path)
+    return latest
+
+
+def _verify_chain(
+    registry_path: Path, log_path: Path, *, for_append: bool = False
+) -> tuple[dict[str, dict[str, Any]], int, str]:
+    """Read once so the event count and chain tip come from the verified bytes."""
     registry = _load_registry(registry_path)
     try:
         raw_log = log_path.read_bytes()
@@ -151,6 +159,7 @@ def verify_review_log(
 
     latest: dict[str, dict[str, Any]] = {}
     previous_hash = GENESIS_HASH
+    line_number = 0
     for line_number, line in enumerate(raw_log.splitlines(), start=1):
         if not line.strip():
             raise ReviewError(f"Blank audit-log entry at line {line_number}")
@@ -216,7 +225,10 @@ def verify_review_log(
 
         previous_hash = event_hash
         latest[fingerprint] = {**payload, "event_hash": event_hash}
-    return latest
+    # Read-only verification still accepts a complete, signed final record.
+    if for_append and raw_log and not raw_log.endswith(b"\n"):
+        raise ReviewError("Cannot append to audit log: missing final newline")
+    return latest, line_number, previous_hash
 
 
 def append_review_event(
@@ -277,16 +289,11 @@ def append_review_event(
         os.close(lock_fd)
         if not log_path.exists():
             log_path.touch(mode=0o600)
-        verify_review_log(registry_path, log_path)
+        _, event_count, previous_hash = _verify_chain(
+            registry_path, log_path, for_append=True
+        )
         fingerprint = ioc_fingerprint(ioc)
-        # The chain tip is the last physical event, not the latest event per IOC.
-        if log_path.stat().st_size:
-            last_line = log_path.read_text(encoding="utf-8").splitlines()[-1]
-            previous_hash = json.loads(last_line)["event_hash"]
-            sequence = len(log_path.read_text(encoding="utf-8").splitlines()) + 1
-        else:
-            sequence = 1
-            previous_hash = GENESIS_HASH
+        sequence = event_count + 1
 
         payload = {
             "schema_version": 1,
