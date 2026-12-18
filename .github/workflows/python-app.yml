@@ -36,11 +36,13 @@ jobs:
       - name: Audit runtime dependencies
         run: pip-audit -r requirements.txt
       - name: Run Bandit security checks
-        run: bandit -q -r main.py scraper.py etl.py analyzer.py review.py checkpoint.py recovery.py recovery_auth.py restore.py
+        run: bandit -q -r main.py scraper.py etl.py analyzer.py review.py checkpoint.py recovery.py recovery_auth.py restore.py publication.py
       - name: Verify signed reviewer audit log
         run: python review.py verify --registry reviewers.json --log review_events.jsonl
       - name: Run sample pipeline
         run: python main.py --mode sample
+      - name: Verify published sample outputs
+        run: python publication.py --output-dir warehouse --mode sample --max-age-seconds 300
       - name: Upload sample artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -51,3 +53,4 @@ jobs:
             warehouse/approved_blocklist.txt
             warehouse/threat_summary.json
             warehouse/rejected_records.json
+            warehouse/publication.json
