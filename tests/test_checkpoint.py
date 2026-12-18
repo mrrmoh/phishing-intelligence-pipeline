@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -338,3 +339,12 @@ def test_recovery_stops_on_failed_backup(recovery_case, monkeypatch):
     assert log.read_bytes() == original
     assert not Path(str(log) + ".lock").exists()
     assert not (recovery_case["output"] / "candidate.jsonl").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_checkpoint_keys_are_owner_only(tmp_path):
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    generate_checkpoint_key(private, public, CHECKPOINT_PASSWORD)
+    for path in (private, public):
+        assert path.stat().st_mode & 0o077 == 0

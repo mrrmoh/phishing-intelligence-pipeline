@@ -92,7 +92,7 @@ def generate_checkpoint_key(private_path: Path, public_path: Path, passphrase: s
     created: list[Path] = []
     try:
         for path, content in ((private_path, private_bytes), (public_path, public_bytes)):
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if path == private_path else 0o644)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             created.append(path)
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(content)
