@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from publication import read_snapshot_with_digest
+from publication import inspect_feed
 from publication_keys import load_trusted
 
 GENESIS_HASH = "0" * 64
@@ -354,12 +354,12 @@ def append_review_event(
 
 
 def _selection(args, pinned):
-    snapshot, digest = read_snapshot_with_digest(
-        args.feed.parent, "live", args.max_age_seconds, trusted_key=pinned
+    feed, digest = inspect_feed(
+        args.feed.parent, "live", args.max_age_seconds, trusted_key=pinned, state=args.state
     )
     if args.command == "review" and digest != args.publication_sha256:
         raise ReviewError("Publication changed. Inspect the signed feed again.")
-    payload = json.loads(snapshot["ioc_feed.json"])
+    payload = json.loads(feed)
     rows = payload.get("iocs")
     if not isinstance(rows, list):
         raise ReviewError("Invalid IOC feed")
@@ -386,6 +386,7 @@ def main() -> int:
     for cmd in (inspect, review):
         cmd.add_argument("--feed", type=Path, default=Path("warehouse/ioc_feed.json"))
         cmd.add_argument("--trusted-key", type=Path, required=True, help="Pinned publisher public key")
+        cmd.add_argument("--state", type=Path, required=True, help="Private publication replay directory")
         cmd.add_argument("--max-age-seconds", type=int, required=True)
         cmd.add_argument("--registry", type=Path, default=Path("reviewers.json"))
     review.add_argument("--ioc-id", required=True)

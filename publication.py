@@ -16,6 +16,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from publication_keys import fingerprint, load_trusted
+import publication_state
 
 DOMAIN = b"phishing-intelligence-pipeline/publication/v2\x00"
 BLOCKLIST = "approved_blocklist.txt"
@@ -162,15 +163,36 @@ def _idle(folder):
 
 
 def read_snapshot(folder: Path, mode: str, max_age_seconds: int, *,
-                  trusted_key: Ed25519PublicKey | None = None) -> dict[str, bytes]:
-    """Return the checked bytes themselves. Never reopen individual files afterward."""
-    return read_snapshot_with_digest(folder, mode, max_age_seconds, trusted_key=trusted_key)[0]
+                  trusted_key: Ed25519PublicKey | None = None, state: Path | None = None
+                  ) -> dict[str, bytes]:
+    """Reserve this publication once for delivery before returning checked bytes."""
+    return _verified(folder, mode, max_age_seconds, trusted_key, state, consume=True)[0]
 
 
 def read_snapshot_with_digest(folder: Path, mode: str, max_age_seconds: int, *,
-                              trusted_key: Ed25519PublicKey | None = None
-                              ) -> tuple[dict[str, bytes], str]:
-    """Hash the exact manifest bytes verified with this snapshot."""
+                              trusted_key: Ed25519PublicKey | None = None,
+                              state: Path | None = None) -> tuple[dict[str, bytes], str]:
+    """Reserve delivery once and include the exact verified manifest digest."""
+    return _verified(folder, mode, max_age_seconds, trusted_key, state, consume=True)
+
+
+def inspect_feed(folder: Path, mode: str, max_age_seconds: int, *,
+                 trusted_key: Ed25519PublicKey | None = None,
+                 state: Path | None = None) -> tuple[bytes, str]:
+    """Repeatable inspection of the current feed only. Never release blocklist bytes."""
+    files, digest = _verified(folder, mode, max_age_seconds, trusted_key, state, consume=False)
+    return files["ioc_feed.json"], digest
+
+
+def initialise_state(folder, mode, max_age_seconds, *, trusted_key, state, expected_sha256):
+    """Provision against an independently confirmed, current signed manifest."""
+    if not expected_sha256:
+        raise ValueError("An independent initial digest is required")
+    _verified(folder, mode, max_age_seconds, trusted_key, state, consume=False,
+              bootstrap=expected_sha256)
+
+
+def _verified(folder, mode, max_age_seconds, trusted_key, state, *, consume, bootstrap=None):
     if mode not in ("sample", "live") or type(max_age_seconds) is not int or max_age_seconds < 1:
         raise ValueError("Specify an expected mode and positive maximum age")
     _idle(folder)
@@ -198,7 +220,20 @@ def read_snapshot_with_digest(folder: Path, mode: str, max_age_seconds: int, *,
     stamp = datetime.fromisoformat(record["generated_at"])
     if stamp.tzinfo is None or not 0 <= (datetime.now(timezone.utc) - stamp).total_seconds() < max_age_seconds:
         raise ValueError("Publication expired or timestamp invalid")
-    return files, _hash(raw)
+    digest = _hash(raw)
+    if mode == "live" or state is not None or bootstrap is not None:
+        if trusted_key is None:
+            raise ValueError("Replay state requires a signed publication")
+
+        def recheck():
+            _idle(folder)
+            if _read(folder / MANIFEST) != raw:
+                raise ValueError("Publication changed while waiting for state")
+
+        publication_state.accept(state, folder, fingerprint(trusted_key), mode, stamp,
+                                 digest, max_age_seconds, consume=consume,
+                                 bootstrap=bootstrap, recheck=recheck)
+    return files, digest
 
 
 def main():
@@ -207,16 +242,25 @@ def main():
     parser.add_argument("--mode", choices=("sample", "live"), required=True)
     parser.add_argument("--max-age-seconds", type=int, required=True)
     parser.add_argument("--trusted-key", type=Path, help="Independent public key, mandatory for live")
-    parser.add_argument("--emit-blocklist", action="store_true")
+    parser.add_argument("--state", type=Path, help="Private consumer directory, required for live")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--init-state", metavar="SHA256", help="Pin independently confirmed initial manifest")
+    action.add_argument("--emit-blocklist", action="store_true")
     args = parser.parse_args()
     try:
         key = load_trusted(args.trusted_key, args.output_dir) if args.trusted_key else None
-        files = read_snapshot(args.output_dir, args.mode, args.max_age_seconds, trusted_key=key)
-        if args.emit_blocklist:
+        options = dict(folder=args.output_dir, mode=args.mode, max_age_seconds=args.max_age_seconds,
+                       trusted_key=key, state=args.state)
+        if args.init_state is not None:
+            initialise_state(**options, expected_sha256=args.init_state)
+            print("Replay state initialised. No blocklist emitted.")
+        elif args.emit_blocklist:
+            files = read_snapshot(**options)
             sys.stdout.buffer.write(files[BLOCKLIST])
         else:
+            inspect_feed(**options)
             kind = "signed" if key else "unsigned"
-            print(f"Verified {len(files)} {kind} {args.mode} output files.")
+            print(f"Verified {len(FILES)} {kind} {args.mode} output files.")
         return 0
     except (ValueError, OSError) as exc:
         print(f"Publication unavailable: {exc}", file=sys.stderr)
