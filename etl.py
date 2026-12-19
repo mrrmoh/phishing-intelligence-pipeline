@@ -7,6 +7,8 @@ from urllib.parse import urlsplit, urlunsplit
 from typing import Any
 from datetime import datetime, timezone
 
+from review import stable_ioc_id
+
 
 class ValidationError(ValueError):
     """Raised when an IOC record is structurally invalid."""
@@ -148,7 +150,7 @@ def process_records(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
 
 def enrich_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     enriched = []
-    for index, item in enumerate(records, start=1):
+    for item in records:
         # Heuristic risk factors are deliberately modest and are not proof of maliciousness.
         factors: list[str] = []
         value = item["value"]
@@ -173,7 +175,7 @@ def enrich_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         # No score is emitted until a calibrated scoring model is designed.
         enriched.append({
-            "id": f"ioc-{index:06d}",
+            "id": stable_ioc_id(item),
             "type": item["type"],
             "value": item["value"],
             "threat": item.get("threat"),

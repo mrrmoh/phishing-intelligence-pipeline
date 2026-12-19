@@ -206,11 +206,20 @@ def test_review_cli_signs_the_selected_feed_record(tmp_path, monkeypatch, capsys
     pin.write_bytes(publisher.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
     feed = tmp_path / "out" / "ioc_feed.json"
-    build_outputs([live_ioc()], feed.parent, "live", signer=lambda: publisher)
+    item = live_ioc()
+    item["id"] = review.stable_ioc_id(item)
+    build_outputs([item], feed.parent, "live", signer=lambda: publisher)
+    monkeypatch.setattr("sys.argv", [
+        "review.py", "inspect", "--feed", str(feed), "--registry", str(registry),
+        "--trusted-key", str(pin), "--max-age-seconds", "300",
+    ])
+    assert review.main() == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["iocs"][0]["id"] == item["id"]
     monkeypatch.setattr(review, "getpass", lambda _prompt: PASSPHRASE)
     monkeypatch.setattr("sys.argv", [
         "review.py", "review",
-        "--ioc-id", "ioc-000001",
+        "--ioc-id", item["id"], "--publication-sha256", inspected["publication_sha256"],
         "--decision", "approve",
         "--verdict", "verified_malicious",
         "--reviewer-id", "analyst-1",

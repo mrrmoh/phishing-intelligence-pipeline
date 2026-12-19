@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from datetime import datetime, timezone
@@ -23,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from publication import read_snapshot
+from publication import read_snapshot_with_digest
 from publication_keys import load_trusted
 
 GENESIS_HASH = "0" * 64
@@ -51,6 +52,15 @@ def ioc_fingerprint(ioc: dict[str, Any]) -> str:
     return hashlib.sha256(
         _canonical_json({"type": ioc_type, "value": value})
     ).hexdigest()
+
+
+def stable_ioc_id(ioc: dict[str, Any]) -> str:
+    return "ioc-" + ioc_fingerprint(ioc)
+
+
+def _validate_binding(binding):
+    if (not isinstance(binding, str) or not re.fullmatch("[0-9a-f]{64}", binding)):
+        raise ReviewError("Invalid publication SHA-256")
 
 
 def _key_id(public_key: Ed25519PublicKey) -> str:
@@ -178,7 +188,8 @@ def _verify_chain(
         payload = {key: value for key, value in event.items()
                    if key not in {"signature", "event_hash"}}
         if (
-            payload.get("schema_version") != 1
+            type(payload.get("schema_version")) is not int
+            or payload["schema_version"] not in (1, 2)
             or type(payload.get("sequence")) is not int
             or payload.get("sequence") != line_number
             or payload.get("previous_hash") != previous_hash
@@ -203,6 +214,10 @@ def _verify_chain(
         })
         if fingerprint != expected_fingerprint:
             raise ReviewError(f"IOC fingerprint mismatch at line {line_number}")
+        if payload["schema_version"] == 2:
+            _validate_binding(payload.get("publication_sha256"))
+        elif "publication_sha256" in payload:
+            raise ReviewError("Unexpected publication binding on legacy event")
         timestamp = payload.get("timestamp")
         try:
             parsed_timestamp = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
@@ -246,8 +261,13 @@ def append_review_event(
     log_path: Path,
     evidence: str,
     rationale: str,
+    publication_sha256: str | None = None,
 ) -> str:
     """Append a signed decision; a lock file prevents concurrent writers."""
+    if publication_sha256 is not None:
+        _validate_binding(publication_sha256)
+        if ioc.get("id") != stable_ioc_id(ioc):
+            raise ReviewError("IOC identity mismatch")
     if decision not in VALID_DECISIONS:
         raise ReviewError("Unsupported review decision")
     if decision == "approve" and verdict != "verified_malicious":
@@ -315,6 +335,8 @@ def append_review_event(
             "evidence": evidence.strip(),
             "rationale": rationale.strip(),
         }
+        if publication_sha256 is not None:
+            payload.update(schema_version=2, publication_sha256=publication_sha256)
         canonical = _canonical_json(payload)
         event_hash = hashlib.sha256(canonical).hexdigest()
         signature = base64.b64encode(private_key.sign(canonical)).decode("ascii")
@@ -331,21 +353,47 @@ def append_review_event(
             pass
 
 
+def _selection(args, pinned):
+    snapshot, digest = read_snapshot_with_digest(
+        args.feed.parent, "live", args.max_age_seconds, trusted_key=pinned
+    )
+    if args.command == "review" and digest != args.publication_sha256:
+        raise ReviewError("Publication changed. Inspect the signed feed again.")
+    payload = json.loads(snapshot["ioc_feed.json"])
+    rows = payload.get("iocs")
+    if not isinstance(rows, list):
+        raise ReviewError("Invalid IOC feed")
+    selected = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("data_origin") != "live":
+            raise ReviewError("Invalid live indicator")
+        identity = stable_ioc_id(row)
+        if row.get("id") != identity:
+            raise ReviewError("Unstable or mismatched IOC ID. Regenerate the feed.")
+        if identity in selected:
+            raise ReviewError("Duplicate IOC identity")
+        selected[identity] = row
+    return selected, digest
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create signed, auditable IOC review decisions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
     keygen = subparsers.add_parser("keygen", help="Generate a reviewer Ed25519 key pair")
     keygen.add_argument("--private-key", type=Path, required=True)
     review = subparsers.add_parser("review", help="Sign an approve, reject, or revoke decision")
+    inspect = subparsers.add_parser("inspect", help="List verified live indicators and manifest digest")
+    for cmd in (inspect, review):
+        cmd.add_argument("--feed", type=Path, default=Path("warehouse/ioc_feed.json"))
+        cmd.add_argument("--trusted-key", type=Path, required=True, help="Pinned publisher public key")
+        cmd.add_argument("--max-age-seconds", type=int, required=True)
+        cmd.add_argument("--registry", type=Path, default=Path("reviewers.json"))
     review.add_argument("--ioc-id", required=True)
+    review.add_argument("--publication-sha256", required=True, help="Exact digest from inspect")
     review.add_argument("--decision", choices=sorted(VALID_DECISIONS), required=True)
     review.add_argument("--verdict", choices=sorted(VALID_VERDICTS))
     review.add_argument("--reviewer-id", required=True)
     review.add_argument("--private-key", type=Path, required=True)
-    review.add_argument("--feed", type=Path, default=Path("warehouse/ioc_feed.json"))
-    review.add_argument("--trusted-key", type=Path, required=True, help="Pinned publisher public key")
-    review.add_argument("--max-age-seconds", type=int, required=True)
-    review.add_argument("--registry", type=Path, default=Path("reviewers.json"))
     review.add_argument("--log", type=Path, default=Path("review_events.jsonl"))
     review.add_argument("--evidence", required=True)
     review.add_argument("--rationale", required=True)
@@ -356,13 +404,11 @@ def main() -> int:
 
     try:
         if args.command == "verify":
-            latest = verify_review_log(args.registry, args.log)
-            lines = args.log.read_bytes().splitlines()
+            latest, count, chain_tip = _verify_chain(args.registry, args.log)
             decisions = [event["decision"] for event in latest.values()]
-            chain_tip = json.loads(lines[-1])["event_hash"] if lines else GENESIS_HASH
             print(json.dumps({
                 "verified": True,
-                "events_verified": len(lines),
+                "events_verified": count,
                 "iocs_with_review_history": len(latest),
                 "currently_approved": decisions.count("approve"),
                 "rejected": decisions.count("reject"),
@@ -382,20 +428,29 @@ def main() -> int:
         pinned = load_trusted(args.trusted_key, args.feed.parent)
         if any(entry["public_key"] == pinned for entry in _load_registry(args.registry).values()):
             raise ReviewError("Publisher and reviewer keys must be distinct")
-        snapshot = read_snapshot(args.feed.parent, "live", args.max_age_seconds, trusted_key=pinned)
-        payload = json.loads(snapshot["ioc_feed.json"])
-        matches = [item for item in payload["iocs"] if item.get("id") == args.ioc_id]
-        if len(matches) != 1:
-            raise ReviewError("IOC ID must match exactly one record in the current feed")
+        selected, digest = _selection(args, pinned)
+        if args.command == "inspect":
+            print(json.dumps({
+                "publication_sha256": digest,
+                "iocs": [{k: row[k] for k in ("id", "type", "value")}
+                         for row in selected.values()],
+            }, indent=2, ensure_ascii=True))
+            return 0
+        if args.ioc_id not in selected:
+            raise ReviewError("Expected stable IOC ID missing from inspected publication")
         passphrase = getpass("Reviewer private-key passphrase: ")
+        # Recheck after the interactive delay. Sign only the verified in-memory row.
+        selected, digest = _selection(args, pinned)
         event_hash = append_review_event(
-            matches[0], decision=args.decision, verdict=args.verdict,
+            selected[args.ioc_id], publication_sha256=digest,
+            decision=args.decision, verdict=args.verdict,
             reviewer_id=args.reviewer_id, private_key_path=args.private_key,
             private_key_password=passphrase,
             registry_path=args.registry, log_path=args.log,
             evidence=args.evidence, rationale=args.rationale,
         )
-        print(json.dumps({"event_hash": event_hash, "decision": args.decision}))
+        print(json.dumps({"event_hash": event_hash, "decision": args.decision,
+                          "ioc_id": args.ioc_id, "publication_sha256": digest}))
         return 0
     except (ReviewError, ValueError, OSError, KeyError) as exc:
         print(f"Review failed: {exc}", file=sys.stderr)
