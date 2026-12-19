@@ -18,8 +18,9 @@ def build_outputs(
     rejected_records: list[dict[str, str]] | None = None,
     reviewer_registry_path: Path | None = None,
     review_log_path: Path | None = None,
+    *, signer=None,
 ) -> dict[str, Any]:
-    with publication(output_dir, data_origin) as files:
+    with publication(output_dir, data_origin, signer=signer) as files:
         return render_outputs(iocs, files, data_origin, rejected_records,
                               reviewer_registry_path, review_log_path)
 

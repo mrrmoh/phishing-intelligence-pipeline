@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # Make repository-root modules importable when pytest is invoked from any working directory.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -114,7 +115,7 @@ def test_mutable_status_fields_never_promote_iocs(tmp_path):
         {"value":"not-approved.test","type":"domain","data_origin":"live","analyst_status":"pending_review","status":"verified_malicious"},
         {"value":"forged-approval.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"verified_malicious"},
     ]
-    build_outputs(records, tmp_path, "live")
+    build_outputs(records, tmp_path, "live", signer=Ed25519PrivateKey.generate)
     assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
     assert len(json.loads((tmp_path / "blocklist_candidates.json").read_text(encoding="utf-8"))) == 3
 

@@ -34,10 +34,13 @@ Sample mode uses synthetic reserved domains and is the default:
 python main.py --mode sample
 ```
 
-Live mode retrieves URLhaus CSV data:
+Live mode retrieves URLhaus CSV data. It now requires an encrypted Ed25519
+publication key and an independently trusted public key. Read the
+[publication migration guide](PUBLICATION.md) before running it. Use a
+dedicated output directory. Failed signing invalidates the previous publication.
 
 ```bash
-python main.py --mode live
+python main.py --mode live --output-dir /secure/live-feed --signing-key /secure/publisher/publisher.pem --trusted-key /secure/trust/publisher.pub
 ```
 
 Live collection uses explicit timeouts and a 5 MiB response limit. Redirects are not followed. A collection failure returns a non-zero exit code; it does not silently fall back to sample data. External service availability, access requirements, and source terms apply.
@@ -50,7 +53,8 @@ The default output directory is `warehouse/`:
 - `blocklist_candidates.json`: observed IOCs without a final signed decision, including revoked indicators.
 - `approved_blocklist.txt`: live-source IOCs whose latest valid signed decision is `approve` with a `verified_malicious` verdict. Mutable status fields cannot grant promotion.
 - `threat_summary.json`: aggregate counts.
-- `rejected_records.json`: records rejected during validation.
+- `rejected_records.json` contains records rejected during validation.
+- `publication.json` binds all five files. Live manifests require a signature. Default samples are unsigned.
 
 The pipeline stages serialized output files before replacing destinations. Each individual replacement is atomic; the complete set of multiple output files is not a single transaction.
 
@@ -90,13 +94,14 @@ Before registering a key, a repository maintainer must verify the reviewer's ide
 Refresh the feed and inspect its evidence without opening suspicious URLs:
 
 ```bash
-python main.py --mode live
+python main.py --mode live --output-dir /secure/live-feed --signing-key /secure/publisher/publisher.pem --trusted-key /secure/trust/publisher.pub
 ```
 
-Then sign a decision against an IOC ID in the current `warehouse/ioc_feed.json`:
+Then sign a decision against an IOC ID in the verified `/secure/live-feed/ioc_feed.json`:
 
 ```bash
 python review.py review \
+  --feed /secure/live-feed/ioc_feed.json --trusted-key /secure/trust/publisher.pub --max-age-seconds 900 \
   --ioc-id ioc-000001 \
   --decision approve \
   --verdict verified_malicious \
