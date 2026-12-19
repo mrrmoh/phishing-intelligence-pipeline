@@ -164,6 +164,13 @@ def _idle(folder):
 def read_snapshot(folder: Path, mode: str, max_age_seconds: int, *,
                   trusted_key: Ed25519PublicKey | None = None) -> dict[str, bytes]:
     """Return the checked bytes themselves. Never reopen individual files afterward."""
+    return read_snapshot_with_digest(folder, mode, max_age_seconds, trusted_key=trusted_key)[0]
+
+
+def read_snapshot_with_digest(folder: Path, mode: str, max_age_seconds: int, *,
+                              trusted_key: Ed25519PublicKey | None = None
+                              ) -> tuple[dict[str, bytes], str]:
+    """Hash the exact manifest bytes verified with this snapshot."""
     if mode not in ("sample", "live") or type(max_age_seconds) is not int or max_age_seconds < 1:
         raise ValueError("Specify an expected mode and positive maximum age")
     _idle(folder)
@@ -191,7 +198,7 @@ def read_snapshot(folder: Path, mode: str, max_age_seconds: int, *,
     stamp = datetime.fromisoformat(record["generated_at"])
     if stamp.tzinfo is None or not 0 <= (datetime.now(timezone.utc) - stamp).total_seconds() < max_age_seconds:
         raise ValueError("Publication expired or timestamp invalid")
-    return files
+    return files, _hash(raw)
 
 
 def main():

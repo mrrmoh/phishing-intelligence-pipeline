@@ -97,12 +97,22 @@ Refresh the feed and inspect its evidence without opening suspicious URLs:
 python main.py --mode live --output-dir /secure/live-feed --signing-key /secure/publisher/publisher.pem --trusted-key /secure/trust/publisher.pub
 ```
 
-Then sign a decision against an IOC ID in the verified `/secure/live-feed/ioc_feed.json`:
+Inspect the signed publication before choosing an indicator. The command
+prints a manifest digest and the stable IDs, types and values in that feed.
+
+```bash
+python review.py inspect --feed /secure/live-feed/ioc_feed.json --trusted-key /secure/trust/publisher.pub --max-age-seconds 900
+```
+
+Check the exact type and value against your evidence. Replace both placeholders
+below with the selected ID and publication digest from that inspection.
+If a refresh occurs, repeat the inspection and review the selection again.
+Keep the inspected signed publication for audit purposes.
 
 ```bash
 python review.py review \
   --feed /secure/live-feed/ioc_feed.json --trusted-key /secure/trust/publisher.pub --max-age-seconds 900 \
-  --ioc-id ioc-000001 \
+  --ioc-id "SELECTED_STABLE_ID" --publication-sha256 "INSPECTED_MANIFEST_SHA256" \
   --decision approve \
   --verdict verified_malicious \
   --reviewer-id analyst-01 \

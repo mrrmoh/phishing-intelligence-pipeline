@@ -66,7 +66,33 @@ run_pipeline and build_outputs. Your callback must load and validate the
 designated private key and fail closed. An unattended secret provider is
 outside this patch. Review decisions now require --trusted-key and
 --max-age-seconds and take --feed pointing to the signed set's ioc_feed.json.
-The reviewer still needs to validate the evidence and selected indicator.
+Use `review.py inspect` with the same feed and trust settings first. Validate
+the exact indicator type and value against independent evidence, then supply
+its --ioc-id and that inspection's --publication-sha256 to `review.py review`.
+Do not automatically refresh those arguments if a review fails.
+
+## Stable indicator IDs and audit migration
+
+The pipeline now emits ioc- followed by the full lowercase SHA-256 fingerprint
+of the normalised type and value. Source details and row position do not
+participate. Treat the ID as an opaque string. Regenerate older sequential-ID
+feeds before new reviews. Avoid opening indicator URLs during inspection.
+
+The CLI checks the digest of the exact signed publication.json bytes before
+and after the passphrase prompt. Even a new publication of the same indicators
+requires a fresh inspection. The signed version 2 audit event includes that
+digest and the indicator fingerprint, type and value. Preserve the manifest,
+all five files and the independently authenticated public key for historical
+verification. The audit chain alone cannot reconstruct the inspected feed.
+
+Upgrade all audit readers before emitting version 2 events. Existing version 1
+entries remain verifiable without rewriting history. Earlier readers reject
+version 2. The low-level append_review_event function still supports legacy
+unbound events for compatibility and does not authenticate a publication on
+its own. Use the CLI for publication-bound decisions. Decisions still follow
+the indicator fingerprint across future feeds until a later decision changes
+them. A digest cannot prove that a publication is the newest one available
+or prevent a complete replay within its validity window.
 
 The signature covers the domain prefix and deterministic UTF-8 JSON payload
 including the version, key fingerprint, mode, generation time, run identifier
