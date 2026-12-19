@@ -8,6 +8,73 @@ Keep sample and live output separate. The default warehouse remains shared
 for backwards compatibility. Starting a sample run there invalidates any live
 publication in that directory, even if collection then fails.
 
+## Migrating to signed publications
+
+Version 2 requires a publisher signature for live output. Upgrade readers and
+publishers together. Plan a maintenance window and regenerate any version 1
+live feeds from trusted inputs. Never sign a previously published directory.
+Calling live mode without the key pair, or failing to unlock it, invalidates
+the existing publication in the selected output directory before collection.
+An older client cannot read the new envelope. Verify migration in a new
+directory before switching consumers.
+
+Use a different Ed25519 key per environment and feed. Never reuse SSH,
+review, recovery or checkpoint keys. The publisher and review CLIs check
+for overlap with the configured reviewer registry. Operators enforce the
+other separations. The library signer callback must return a dedicated
+Ed25519 private key from a trusted source. Never take a trust key from a
+feed, its manifest or a key path supplied by the publisher at runtime.
+
+### Disposable PowerShell drill
+
+Use a private local directory outside the checkout with an appropriate Windows
+ACL. This drill creates a temporary encrypted key pair and uses only sample
+data. Enter a unique disposable passphrase when prompted. Input is hidden.
+The public key from the same drill simulates independent provisioning.
+
+```powershell
+$root = Join-Path $env:TEMP ("signed-drill-" + [guid]::NewGuid().ToString())
+New-Item -Path $root -ItemType Directory -ErrorAction Stop | Out-Null
+python publication_keys.py --key-dir "$root\keys"
+if ($LASTEXITCODE -ne 0) { throw 'Key generation failed' }
+$common = @('--mode','sample','--output-dir',"$root\out",'--trusted-key',"$root\keys\publisher.pub")
+python main.py @common --signing-key "$root\keys\publisher.pem"
+if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
+python publication.py @common --max-age-seconds 300
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed' }
+```
+
+Discard the drill directory when finished. Never deploy its key. The default
+unsigned sample path remains available in CI. Supply a pinned key to require
+signed samples. A signed sample without a pin is refused.
+
+### Live provisioning
+
+Run publication_keys.py once with a fresh --key-dir under a protected parent
+on the publisher host. Protect the encrypted publisher.pem with filesystem
+permissions, an independent passphrase and an encrypted backup. Share only
+publisher.pub. Independently compare the displayed SHA-256 fingerprint of the
+raw Ed25519 public key through a trusted channel before installing it at a
+protected path on each reader and publisher. This fingerprint differs from a
+hash of the PEM file. Keep keys outside the checkout and publication tree.
+During rotation, pause consumption, provision the new pin, regenerate the
+feed and verify it before resuming. Remove trust in any compromised key.
+
+The CLI prompts interactively. Do not store the passphrase in scripts or
+workflow logs. For unattended use, the Python API accepts signer= on
+run_pipeline and build_outputs. Your callback must load and validate the
+designated private key and fail closed. An unattended secret provider is
+outside this patch. Review decisions now require --trusted-key and
+--max-age-seconds and take --feed pointing to the signed set's ioc_feed.json.
+The reviewer still needs to validate the evidence and selected indicator.
+
+The signature covers the domain prefix and deterministic UTF-8 JSON payload
+including the version, key fingerprint, mode, generation time, run identifier
+and SHA-256 hashes of all five files. A valid signature authenticates the
+publisher. It cannot establish whether an indicator is malicious or whether
+this is the newest signed run. An earlier complete set can still be replayed
+within the accepted age window. Use a protected clock and short age limits.
+
 ## Consumer contract
 
 A file's presence, timestamp or empty contents alone never authorise an update.
@@ -18,7 +85,11 @@ one successful call. Do not verify a directory and subsequently reopen a file.
 from pathlib import Path
 from publication import read_snapshot
 
-snapshot = read_snapshot(Path("warehouse-live"), mode="live", max_age_seconds=900)
+from publication_keys import load_trusted
+
+folder = Path("/secure/live-feed")
+pin = load_trusted(Path("/secure/trust/publisher.pub"), folder)
+snapshot = read_snapshot(folder, mode="live", max_age_seconds=900, trusted_key=pin)
 approved = snapshot["approved_blocklist.txt"]
 ```
 
@@ -53,10 +124,10 @@ SHA-256 for every file and reread the manifest. This gives cooperating readers
 one consistent set of bytes. Individual paths can still contain a mix after
 a failed update. Direct file readers cannot rely on these guarantees.
 
-SHA-256 here detects inconsistent files. An operator able to replace both
-files and manifest can forge a set or replay one within its age window.
+Unsigned sample hashes only detect inconsistency. For live sets the reader
+verifies the signature against the pinned key before trusting any digest.
 Protect local permissions and independently verify the signed review trail.
-This is neither remote authentication nor a guarantee against power loss.
+Directory synchronization does not guarantee survival of every power loss.
 
 If a job fails, alert on the nonzero exit even when the filesystem failed
 before lock acquisition. An earlier publication may remain readable until

@@ -23,6 +23,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+from publication import read_snapshot
+from publication_keys import load_trusted
+
 GENESIS_HASH = "0" * 64
 VALID_TYPES = {"url", "domain", "ip"}
 VALID_DECISIONS = {"approve", "reject", "revoke"}
@@ -340,6 +343,8 @@ def main() -> int:
     review.add_argument("--reviewer-id", required=True)
     review.add_argument("--private-key", type=Path, required=True)
     review.add_argument("--feed", type=Path, default=Path("warehouse/ioc_feed.json"))
+    review.add_argument("--trusted-key", type=Path, required=True, help="Pinned publisher public key")
+    review.add_argument("--max-age-seconds", type=int, required=True)
     review.add_argument("--registry", type=Path, default=Path("reviewers.json"))
     review.add_argument("--log", type=Path, default=Path("review_events.jsonl"))
     review.add_argument("--evidence", required=True)
@@ -372,7 +377,13 @@ def main() -> int:
                 raise ReviewError("Passphrases do not match")
             print(json.dumps(generate_reviewer_key(args.private_key, passphrase), indent=2))
             return 0
-        payload = json.loads(args.feed.read_text(encoding="utf-8"))
+        if args.feed.name != "ioc_feed.json":
+            raise ReviewError("Select ioc_feed.json from a signed publication")
+        pinned = load_trusted(args.trusted_key, args.feed.parent)
+        if any(entry["public_key"] == pinned for entry in _load_registry(args.registry).values()):
+            raise ReviewError("Publisher and reviewer keys must be distinct")
+        snapshot = read_snapshot(args.feed.parent, "live", args.max_age_seconds, trusted_key=pinned)
+        payload = json.loads(snapshot["ioc_feed.json"])
         matches = [item for item in payload["iocs"] if item.get("id") == args.ioc_id]
         if len(matches) != 1:
             raise ReviewError("IOC ID must match exactly one record in the current feed")
@@ -386,7 +397,7 @@ def main() -> int:
         )
         print(json.dumps({"event_hash": event_hash, "decision": args.decision}))
         return 0
-    except (ReviewError, OSError, json.JSONDecodeError, KeyError) as exc:
+    except (ReviewError, ValueError, OSError, KeyError) as exc:
         print(f"Review failed: {exc}", file=sys.stderr)
         return 1
 

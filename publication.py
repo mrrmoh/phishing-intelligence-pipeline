@@ -7,10 +7,17 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 from tempfile import TemporaryDirectory
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from publication_keys import fingerprint, load_trusted
+
+DOMAIN = b"phishing-intelligence-pipeline/publication/v2\x00"
 BLOCKLIST = "approved_blocklist.txt"
 FILES = ("ioc_feed.json", "blocklist_candidates.json", "threat_summary.json",
          "rejected_records.json", BLOCKLIST)
@@ -49,7 +56,42 @@ def _encode(record):
     return (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-def _commit(folder, stage, files, mode):
+def _seal(record, key):
+    if key is None:
+        if record["mode"] != "sample":
+            raise ValueError("Live publications require a signing key")
+        return _encode(record)
+    payload = dict(record, version=2, key_id=fingerprint(key.public_key()))
+    signature = key.sign(DOMAIN + _encode(payload))
+    return _encode({"payload": payload, "signature": signature.hex()})
+
+
+def _authenticate(raw, mode, trusted_key):
+    envelope = json.loads(raw)
+    if not isinstance(envelope, dict) or _encode(envelope) != raw:
+        raise ValueError("Noncanonical publication manifest")
+    if trusted_key is None:
+        if mode != "sample" or "signature" in envelope or "payload" in envelope:
+            raise ValueError("An independently trusted publication key is required")
+        return envelope
+    if not isinstance(trusted_key, Ed25519PublicKey):
+        raise ValueError("Expected trusted Ed25519 public key")
+    if (set(envelope) != {"payload", "signature"}
+            or not isinstance(envelope["payload"], dict)
+            or not isinstance(envelope["signature"], str)
+            or not re.fullmatch("[0-9a-f]{128}", envelope["signature"])):
+        raise ValueError("Expected a signed publication manifest")
+    payload = envelope["payload"]
+    try:
+        trusted_key.verify(bytes.fromhex(envelope["signature"]), DOMAIN + _encode(payload))
+    except InvalidSignature as exc:
+        raise ValueError("Invalid publication signature") from exc
+    if payload.get("key_id") != fingerprint(trusted_key):
+        raise ValueError("Publication key identity mismatch")
+    return {k: v for k, v in payload.items() if k != "key_id"}
+
+
+def _commit(folder, stage, files, mode, key):
     if set(files) != set(FILES):
         raise ValueError("Incomplete output set")
     hashes = {}
@@ -59,7 +101,7 @@ def _commit(folder, stage, files, mode):
         hashes[name] = _hash(data)
     record = dict(version=1, run_id=secrets.token_hex(16), mode=mode,
                   generated_at=datetime.now(timezone.utc).isoformat(), sha256=hashes)
-    encoded = _encode(record)
+    encoded = _seal(record, key)
     _write(stage / MANIFEST, encoded)
     if _read(stage / MANIFEST) != encoded:
         raise ValueError("Manifest read-back failed")
@@ -73,7 +115,7 @@ def _commit(folder, stage, files, mode):
 
 
 @contextmanager
-def publication(folder: Path, mode: str):
+def publication(folder: Path, mode: str, *, signer=None):
     """Acquire before collection. An absent manifest means no usable publication."""
     if mode not in ("sample", "live"):
         raise ValueError("Invalid mode")
@@ -93,9 +135,13 @@ def publication(folder: Path, mode: str):
             if approved.exists() or approved.is_symlink():
                 _write(stage / "empty", b"")
                 os.replace(stage / "empty", approved)
+            # Unlock inside the transaction so a failed unlock invalidates stale data.
+            key = signer() if signer is not None else None
+            if (mode == "live" or signer is not None) and not isinstance(key, Ed25519PrivateKey):
+                raise ValueError("Publication requires an Ed25519 signing key")
             files = {}
             yield files
-            _commit(folder, stage, files, mode)
+            _commit(folder, stage, files, mode, key)
     except BaseException:
         # Leave the lock in place if invalidation itself fails.
         marker.unlink(missing_ok=True)
@@ -115,16 +161,17 @@ def _idle(folder):
     raise ValueError("Publication locked")
 
 
-def read_snapshot(folder: Path, mode: str, max_age_seconds: int) -> dict[str, bytes]:
+def read_snapshot(folder: Path, mode: str, max_age_seconds: int, *,
+                  trusted_key: Ed25519PublicKey | None = None) -> dict[str, bytes]:
     """Return the checked bytes themselves. Never reopen individual files afterward."""
     if mode not in ("sample", "live") or type(max_age_seconds) is not int or max_age_seconds < 1:
         raise ValueError("Specify an expected mode and positive maximum age")
     _idle(folder)
     raw = _read(folder / MANIFEST)
-    record = json.loads(raw)
-    if (not isinstance(record, dict) or _encode(record) != raw
-            or set(record) != {"version", "run_id", "mode", "generated_at", "sha256"}
-            or type(record["version"]) is not int or record["version"] != 1
+    record = _authenticate(raw, mode, trusted_key)
+    expected_version = 2 if trusted_key is not None else 1
+    if (set(record) != {"version", "run_id", "mode", "generated_at", "sha256"}
+            or type(record["version"]) is not int or record["version"] != expected_version
             or record["mode"] != mode or not isinstance(record["generated_at"], str)
             or not isinstance(record["run_id"], str) or len(record["run_id"]) != 32
             or not isinstance(record["sha256"], dict) or set(record["sha256"]) != set(FILES)):
@@ -152,14 +199,17 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--mode", choices=("sample", "live"), required=True)
     parser.add_argument("--max-age-seconds", type=int, required=True)
+    parser.add_argument("--trusted-key", type=Path, help="Independent public key, mandatory for live")
     parser.add_argument("--emit-blocklist", action="store_true")
     args = parser.parse_args()
     try:
-        files = read_snapshot(args.output_dir, args.mode, args.max_age_seconds)
+        key = load_trusted(args.trusted_key, args.output_dir) if args.trusted_key else None
+        files = read_snapshot(args.output_dir, args.mode, args.max_age_seconds, trusted_key=key)
         if args.emit_blocklist:
             sys.stdout.buffer.write(files[BLOCKLIST])
         else:
-            print(f"Verified {len(files)} {args.mode} output files.")
+            kind = "signed" if key else "unsigned"
+            print(f"Verified {len(files)} {kind} {args.mode} output files.")
         return 0
     except (ValueError, OSError) as exc:
         print(f"Publication unavailable: {exc}", file=sys.stderr)

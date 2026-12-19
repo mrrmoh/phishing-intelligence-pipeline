@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import review
 
 from analyzer import build_outputs
@@ -67,7 +68,7 @@ def test_signed_approval_is_required_for_blocklist_promotion(tmp_path):
     add_decision(ioc, private_key, registry, log)
 
     summary = build_outputs(
-        [ioc], tmp_path / "out", "live",
+        [ioc], tmp_path / "out", "live", signer=Ed25519PrivateKey.generate,
         reviewer_registry_path=registry, review_log_path=log,
     )
 
@@ -95,7 +96,7 @@ def test_revocation_removes_approval_and_returns_ioc_to_review_queue(tmp_path):
     add_decision(ioc, private_key, registry, log, decision="revoke", verdict=None)
 
     summary = build_outputs(
-        [ioc], tmp_path / "out", "live",
+        [ioc], tmp_path / "out", "live", signer=Ed25519PrivateKey.generate,
         reviewer_registry_path=registry, review_log_path=log,
     )
 
@@ -110,7 +111,7 @@ def test_rejection_does_not_enter_approved_blocklist(tmp_path):
     add_decision(ioc, private_key, registry, log, decision="reject", verdict="benign")
 
     build_outputs(
-        [ioc], tmp_path / "out", "live",
+        [ioc], tmp_path / "out", "live", signer=Ed25519PrivateKey.generate,
         reviewer_registry_path=registry, review_log_path=log,
     )
 
@@ -174,7 +175,7 @@ def test_invalid_review_log_clears_stale_approved_output(tmp_path):
 
     with pytest.raises(ReviewError):
         build_outputs(
-            [live_ioc()], output, "live",
+            [live_ioc()], output, "live", signer=Ed25519PrivateKey.generate,
             reviewer_registry_path=registry, review_log_path=log,
         )
 
@@ -198,8 +199,14 @@ def test_encrypted_private_key_rejects_wrong_passphrase(tmp_path):
 
 def test_review_cli_signs_the_selected_feed_record(tmp_path, monkeypatch, capsys):
     private_key, registry, log = setup_reviewer(tmp_path)
-    feed = tmp_path / "ioc_feed.json"
-    feed.write_text(json.dumps({"iocs": [live_ioc()]}), encoding="utf-8")
+    from cryptography.hazmat.primitives import serialization
+
+    publisher = Ed25519PrivateKey.generate()
+    pin = tmp_path / "publisher.pub"
+    pin.write_bytes(publisher.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    feed = tmp_path / "out" / "ioc_feed.json"
+    build_outputs([live_ioc()], feed.parent, "live", signer=lambda: publisher)
     monkeypatch.setattr(review, "getpass", lambda _prompt: PASSPHRASE)
     monkeypatch.setattr("sys.argv", [
         "review.py", "review",
@@ -210,13 +217,18 @@ def test_review_cli_signs_the_selected_feed_record(tmp_path, monkeypatch, capsys
         "--private-key", str(private_key),
         "--registry", str(registry),
         "--log", str(log),
-        "--feed", str(feed),
+        "--feed", str(feed), "--trusted-key", str(pin), "--max-age-seconds", "300",
         "--evidence", "CASE-CLI-1",
         "--rationale", "Evidence from independent sources confirms malicious activity.",
     ])
 
     assert review.main() == 0
     assert "event_hash" in capsys.readouterr().out
+    before = log.read_bytes()
+    feed.write_bytes(feed.read_bytes() + b" ")
+    assert review.main() == 1
+    assert "digest mismatch" in capsys.readouterr().err
+    assert log.read_bytes() == before
     latest = verify_review_log(registry, log)
     assert next(iter(latest.values()))["decision"] == "approve"
 
