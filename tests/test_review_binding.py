@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import review
+import publication
 from analyzer import build_outputs
 from etl import enrich_records
 from test_review import PASSPHRASE, add_decision, live_ioc, setup_reviewer
@@ -38,7 +39,7 @@ def drill(tmp_path, monkeypatch, capsys):
 
     def command(action, *extra, result=0):
         monkeypatch.setattr(sys, "argv", [
-            "review.py", action, "--feed", str(out / "ioc_feed.json"),
+            "review.py", action, "--state", str(tmp_path / "consumer"), "--feed", str(out / "ioc_feed.json"),
             "--registry", str(registry), "--trusted-key", str(pin),
             "--max-age-seconds", "300", *extra,
         ])
@@ -56,6 +57,9 @@ def drill(tmp_path, monkeypatch, capsys):
                        "--publication-sha256", view["publication_sha256"], result=result)
 
     publish(rows("first", "second"))
+    publication.initialise_state(out, "live", 300, trusted_key=publisher.public_key(),
+                                 state=tmp_path / "consumer", expected_sha256=hashlib.sha256(
+                                     (out / "publication.json").read_bytes()).hexdigest())
     view = command("inspect")
     monkeypatch.setattr(review, "getpass", lambda _: PASSPHRASE)
     return private, registry, log, out, publish, command, view, decide
@@ -152,3 +156,14 @@ def test_malformed_binding_rejected_before_append(drill, digest):
             publication_sha256=digest,
         )
     assert not log.read_bytes()
+
+
+def test_replayed_inspected_publication_cannot_sign(drill):
+    _, _, log, out, publish, command, view, decide = drill
+    saved = {file: file.read_bytes() for file in out.iterdir() if file.is_file()}
+    publish(rows("third"))
+    command("inspect")
+    for file, data in saved.items():
+        file.write_bytes(data)
+    assert "rollback" in decide(view, result=1)
+    assert log.read_bytes() == b""

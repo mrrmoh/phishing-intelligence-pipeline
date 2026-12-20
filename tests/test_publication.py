@@ -31,7 +31,10 @@ def live(tmp_path):
     folder = tmp_path / "out"
     build_outputs([ioc], folder, "live", reviewer_registry_path=registry, review_log_path=log,
                   signer=lambda: PUBLISHER)
-    assert pub.read_snapshot(folder, "live", 300, trusted_key=PUBLISHER.public_key())[pub.BLOCKLIST] == b"malicious-example.test\n"
+    pub.initialise_state(folder, "live", 300, trusted_key=PUBLISHER.public_key(),
+                         state=tmp_path / "state",
+                         expected_sha256=pub._hash((folder / pub.MANIFEST).read_bytes()))
+    assert (folder / pub.BLOCKLIST).read_bytes() == b"malicious-example.test\n"
     return folder
 
 
@@ -42,14 +45,15 @@ def unavailable(folder):
     approved = folder / pub.BLOCKLIST
     assert not approved.exists() or approved.read_bytes() == b""
     with pytest.raises(ValueError):
-        pub.read_snapshot(folder, "live", 300, trusted_key=PUBLISHER.public_key())
+        pub.read_snapshot(folder, "live", 300, trusted_key=PUBLISHER.public_key(),
+                             state=folder.parent / "state")
 
 
 def test_collection_outage_invalidates_previous_approval(live, monkeypatch):
     def outage(mode):
         assert (live / pub.BLOCKLIST).read_bytes() == b""
         with pytest.raises(ValueError, match="locked"):
-            pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+            checked(live)
         raise main.CollectionError("synthetic outage")
 
     monkeypatch.setattr(main, "collect_records", outage)
@@ -79,7 +83,7 @@ def test_corrupt_artifact(live, name):
     with (live / name).open("ab") as stream:
         stream.write(b" ")
     with pytest.raises(ValueError, match="digest"):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
 
 
 @pytest.mark.parametrize("seconds", [-900, 900])
@@ -89,7 +93,7 @@ def test_future_and_expired(live, seconds):
     record["generated_at"] = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
     path.write_bytes(pub._seal(record, PUBLISHER))
     with pytest.raises(ValueError, match="expired"):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
 
 
 def test_competing_writer_and_reader_refused(live):
@@ -97,7 +101,7 @@ def test_competing_writer_and_reader_refused(live):
     lock.write_bytes(b"busy")
     assert main.run_pipeline("sample", live) == 1
     with pytest.raises(ValueError, match="locked"):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
     assert lock.read_bytes() == b"busy"
 
 
@@ -113,7 +117,7 @@ def test_concurrent_new_generation_detected(live, monkeypatch):
 
     monkeypatch.setattr(pub, "_read", change)
     with pytest.raises(ValueError, match="changed"):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
 
 
 def test_wrong_mode_and_mixed_input(live):
@@ -127,13 +131,13 @@ def test_wrong_mode_and_mixed_input(live):
 def test_missing_artifact(live):
     (live / "threat_summary.json").unlink()
     with pytest.raises(ValueError):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
 
 
 def test_malformed_manifest(live):
     (live / pub.MANIFEST).write_bytes(b'{"version":')
     with pytest.raises(ValueError):
-        pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+        checked(live)
 
 
 def test_failed_staging(live, monkeypatch):
@@ -150,7 +154,7 @@ def test_failed_staging(live, monkeypatch):
 
 
 def test_checked_bytes_are_independent(live):
-    snapshot = pub.read_snapshot(live, "live", 300, trusted_key=PUBLISHER.public_key())
+    snapshot = checked(live)
     (live / pub.BLOCKLIST).write_bytes(b"changed.test\n")
     assert snapshot[pub.BLOCKLIST] == b"malicious-example.test\n"
 
@@ -166,7 +170,8 @@ def test_interrupted_collection(live, monkeypatch):
 
 
 def checked(folder):
-    return pub.read_snapshot(folder, "live", 300, trusted_key=PUBLISHER.public_key())
+    return pub.read_snapshot(folder, "live", 300, trusted_key=PUBLISHER.public_key(),
+                             state=folder.parent / "state")
 
 
 def test_rehashed_forgery_rejected(live):
@@ -280,7 +285,7 @@ def test_cli_does_not_emit_on_invalid_signature(live, tmp_path, monkeypatch, cap
     pin = tmp_path / "trusted.pub"
     pin.write_bytes(PUBLISHER.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
-    args = ["publication.py", "--mode", "live", "--output-dir", str(live),
+    args = ["publication.py", "--mode", "live", "--output-dir", str(live), "--state", str(tmp_path / "state"),
             "--trusted-key", str(pin), "--max-age-seconds", "300", "--emit-blocklist"]
     monkeypatch.setattr(sys, "argv", args)
     assert pub.main() == 0

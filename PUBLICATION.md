@@ -98,8 +98,62 @@ The signature covers the domain prefix and deterministic UTF-8 JSON payload
 including the version, key fingerprint, mode, generation time, run identifier
 and SHA-256 hashes of all five files. A valid signature authenticates the
 publisher. It cannot establish whether an indicator is malicious or whether
-this is the newest signed run. An earlier complete set can still be replayed
-within the accepted age window. Use a protected clock and short age limits.
+this is the newest signed run. Consumer replay state complements the signature.
+
+## Consumer replay state
+
+All live readers now require private persistent state outside both the
+checkout and the output directory. The publisher and signed manifest format
+are unchanged. Deploy the new readers together. Earlier readers do not
+enforce these checks. Use one authoritative state directory per independent
+consumer and feed. Use the same directory for inspection, review and delivery
+within a consumer. Separate consumers do not share history.
+
+On an authenticated publisher host, identify the latest successful run and
+calculate SHA-256 over its exact publication.json bytes. Confirm the digest
+through an independent trusted channel. Do not bootstrap from an untrusted
+download or automatically select the first feed presented. Pin the publisher
+key separately and stop writers while confirming the initial publication.
+
+Run once against a fresh live publication, substituting the independently
+confirmed 64-character lowercase hexadecimal digest. The private parent
+directory must already exist. The final state directory must be new.
+
+```bash
+python publication.py --output-dir /secure/live-feed --mode live --trusted-key /secure/trust/publisher.pub --max-age-seconds 900 --state /secure/consumer-state --init-state CONFIRMED_SHA256
+```
+
+After successful initialisation omit --init-state. Supply --state to
+publication.py, review.py inspect and review.py review. Keep the same pin,
+mode and directory. For a disposable signed sample drill use --mode sample
+and separate state. Unsigned samples never accept state.
+
+The SQLite transaction records the highest signed UTC generation timestamp,
+exact manifest digest, publisher fingerprint, mode and delivery flag. The
+publisher clock must advance between distinct runs. A lower time or different
+digest at equal time is refused. Checking a newer verified set advances this
+record even without delivery. The CLI verifier and inspect_feed allow repeated
+checks of the current set. Inspection returns the observed feed and digest only.
+
+--emit-blocklist, read_snapshot and read_snapshot_with_digest reserve a
+publication once before releasing bytes. A crash or failed downstream write
+can consume an attempt without delivery. Stop and reconcile with the downstream
+system. Obtain a fresh publication for a new attempt. Never initialise a
+second state directory to bypass a rejection. Coordinate delivery externally
+if consumers can apply updates out of order.
+
+Use a protected local filesystem with a private owner-only directory or
+restrictive Windows ACLs. Exclude shared writers, untrusted links, cloud sync
+and network drives. Missing or corrupt state stops consumption. Treat loss,
+rollback, cloning or suspected modification of state as an incident. Pause
+imports, independently establish the latest safe publication and reconcile
+prior deliveries before provisioning replacement state. During key rotation
+retire the old pin and commission new state against a fresh confirmed feed.
+
+This protects against rollback relative to what this consumer has seen.
+It cannot detect a newer withheld publication or a restored copy of the
+ledger. It does not prevent re-signing old observations with a new timestamp.
+Use protected clocks, independent key provisioning and short age limits.
 
 ## Consumer contract
 
@@ -115,14 +169,15 @@ from publication_keys import load_trusted
 
 folder = Path("/secure/live-feed")
 pin = load_trusted(Path("/secure/trust/publisher.pub"), folder)
-snapshot = read_snapshot(folder, mode="live", max_age_seconds=900, trusted_key=pin)
+snapshot = read_snapshot(folder, mode="live", max_age_seconds=900, trusted_key=pin,
+                         state=Path("/secure/consumer-state"))
 approved = snapshot["approved_blocklist.txt"]
 ```
 
 900 seconds is an example. Choose a maximum age for your schedule and risk.
 The clock must be accurate. Age refers to output generation, not observation
 age, decision expiry, revocations after publication or the latest checkpoint.
-Recheck each time an update is needed. On any exception, stop the import and
+Use inspect_feed for repeated checks without delivery. On any exception, stop the import and
 alert the operator. Do not treat failure as a successful empty list or
 automatically clear existing enforcement rules.
 
