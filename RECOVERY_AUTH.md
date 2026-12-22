@@ -6,6 +6,11 @@ preview command still works independently. A preview alone carries no approval.
 
 ## Trust and storage
 
+The example uses the renamed repository. For a checkpoint created under
+`mrrmoh/phishing-intelligence-pipeline`, retain that independently trusted name
+through preview, approval and restoration. See the [rename guidance](README.md#repository-rename).
+
+
 Use a trusted local filesystem outside the checkout, with private directory
 permissions or Windows ACLs. Do not use shared writable paths, network drives,
 cloud sync or untrusted links. Protect the SQLite ledger from deletion, cloning,
@@ -46,7 +51,7 @@ inspected source before approving. The source hash alone grants no authority.
 
 ```powershell
 $common = @(
-  '--repository', 'mrrmoh/phishing-intelligence-pipeline',
+  '--repository', 'mrrmoh/threat-intelligence-pipeline',
   '--preview', "$root\preview",
   '--registry', "$root\reviewers.json",
   '--checkpoint', "$root\checkpoint.json",
