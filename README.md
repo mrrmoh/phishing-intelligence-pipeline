@@ -1,6 +1,6 @@
-# Phishing Intelligence Pipeline
+# Threat Intelligence Pipeline
 
-A Python project demonstrating collection, validation, normalization, provenance tracking, and analyst-oriented processing of phishing indicators of compromise (IOCs).
+This Python pipeline collects and validates indicators of compromise (IOCs), tracks their sources and publishes signed live feeds. Analysts review indicators before they can enter the approved blocklist. The live collector uses URLhaus malware URLs. Sample data also includes domains and IP addresses.
 
 > **Safety notice:** This project is for defensive research and education. Observed indicators are not automatically considered malicious. Blocklist promotion requires a valid Ed25519-signed reviewer decision for a live-source IOC with a `verified_malicious` verdict. Reviewer identity must be verified out of band and independent pull-request review must be enforced through GitHub branch protection. The project does not deploy blocklists.
 
@@ -12,8 +12,20 @@ A Python project demonstrating collection, validation, normalization, provenance
 - UTC-normalized source timestamps and source-record provenance when supplied.
 - Separate observed IOC feed, blocklist candidates, and approved blocklist outputs.
 - Rejected-record reporting and staged output-file writes.
-- Automated tests, dependency auditing, Bandit checks, and CodeQL analysis.\n- Signed external audit checkpoints to detect audit-log tail truncation against a separately trusted key.
+- Automated tests, dependency auditing, Bandit checks, and CodeQL analysis.
+- Signed external audit checkpoints to detect audit-log tail truncation against a separately trusted key.
 - Dependabot monitoring for Python dependencies and GitHub Actions.
+
+## Repository rename
+
+Existing clones can keep their local directory and branches. For HTTPS remotes, run
+`git remote set-url origin https://github.com/mrrmoh/threat-intelligence-pipeline.git`.
+For SSH, use `git@github.com:mrrmoh/threat-intelligence-pipeline.git` as the remote URL.
+
+New feeds use the display name **Threat Intelligence Pipeline**. Update any filters
+that match the previous feed name. The schema version, stable IOC IDs, signing
+protocol identifiers and replay state remain unchanged. Keep existing trust keys
+and consumer state.
 
 ## Requirements
 
@@ -141,6 +153,13 @@ The hash chain alone cannot detect truncation of its final events. `checkpoint.p
 
 **The checkpoint is only an independent trust anchor if its signing private key, trusted public key, and signed checkpoint file are controlled and retained independently of this repository.** Do not store all three in the same repository or under the same account/security boundary.
 
+For new checkpoints, use `mrrmoh/threat-intelligence-pipeline`. For historical
+checkpoints and their recovery operations, use the independently trusted repository
+name in effect at creation, including `mrrmoh/phishing-intelligence-pipeline` for
+pre-rename checkpoints. Never rewrite signed records or infer the expected name
+from an untrusted file. Verify the latest trusted checkpoint before establishing
+a new one under the renamed repository and retain both records.
+
 Generate a dedicated checkpoint key pair on a trusted device:
 
 ```bash
@@ -152,7 +171,7 @@ Keep both key files outside the repository. Protect the encrypted private key an
 After the corresponding audit-log change has been committed, create a new checkpoint. Use the full commit SHA that contains the log state being checkpointed, and choose a new output filename each time:
 
 ```bash
-python checkpoint.py create --registry reviewers.json --log review_events.jsonl --private-key /secure/checkpoint/checkpoint-private.pem --repository mrrmoh/phishing-intelligence-pipeline --commit-sha FULL_40_CHARACTER_COMMIT_SHA --output /secure/external-audit/checkpoint-000001.json
+python checkpoint.py create --registry reviewers.json --log review_events.jsonl --private-key /secure/checkpoint/checkpoint-private.pem --repository mrrmoh/threat-intelligence-pipeline --commit-sha FULL_40_CHARACTER_COMMIT_SHA --output /secure/external-audit/checkpoint-000001.json
 ```
 
 The command prompts for the private-key passphrase, verifies the entire review log, and refuses to overwrite an existing checkpoint. Transfer the signed JSON checkpoint to separately controlled, append-only or immutable storage. Keep the trusted public key in the verifier's independently controlled location.
@@ -160,7 +179,7 @@ The command prompts for the private-key passphrase, verifies the entire review l
 Verify a later log against that checkpoint:
 
 ```bash
-python checkpoint.py verify --checkpoint /secure/external-audit/checkpoint-000001.json --trusted-public-key /secure/trusted/checkpoint-public.pem --repository mrrmoh/phishing-intelligence-pipeline --registry reviewers.json --log review_events.jsonl
+python checkpoint.py verify --checkpoint /secure/external-audit/checkpoint-000001.json --trusted-public-key /secure/trusted/checkpoint-public.pem --repository mrrmoh/threat-intelligence-pipeline --registry reviewers.json --log review_events.jsonl
 ```
 
 Verification fails if the checkpoint signature is invalid, the current log is invalid, the log is shorter than the checkpoint, or the recorded chain tip is not present at its original sequence. A longer valid log is accepted and the output reports the number of later events.
