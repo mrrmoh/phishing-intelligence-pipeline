@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
+import lifecycle
 import json
 from pathlib import Path
 from typing import Any
@@ -37,11 +37,12 @@ def render_outputs(iocs, files, data_origin, rejected_records,
     if reviewer_registry_path is not None and review_log_path is not None:
         latest_reviews = verify_review_log(reviewer_registry_path, review_log_path)
 
+    now = lifecycle.utc_now()
     observed = {
         "schema_version": "1.0.0",
         "feed_metadata": {
             "feed_name": "Phishing Intelligence Pipeline",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": now.isoformat(),
             "data_origin": data_origin,
             "record_count": len(iocs),
             "description": "Observed IOC records; review decisions are maintained in a signed audit log."
@@ -53,7 +54,14 @@ def render_outputs(iocs, files, data_origin, rejected_records,
     approved: list[dict[str, Any]] = []
     rejected_review_count = 0
     revoked_count = 0
+    ineligible = 0
+    needs_review = 0
+    deadlines = []
     for ioc in iocs:
+        collected_until = lifecycle.collection_deadline(ioc, now)
+        if data_origin == "live" and collected_until is None:
+            ineligible += 1
+            continue
         fingerprint = ioc_fingerprint(ioc)
         event = latest_reviews.get(fingerprint)
         if event is None:
@@ -62,7 +70,13 @@ def render_outputs(iocs, files, data_origin, rejected_records,
         if event["decision"] == "approve" and event["verdict"] == "verified_malicious":
             # Sample fixtures and stale/non-live records can never enter a blocklist.
             if ioc.get("data_origin") == "live":
-                approved.append(ioc)
+                approved_until = lifecycle.deadline(event["timestamp"], lifecycle.APPROVAL_TTL, now)
+                if approved_until is None:
+                    needs_review += 1
+                    candidates.append(ioc)
+                else:
+                    approved.append(ioc)
+                    deadlines.append(min(collected_until, approved_until))
         elif event["decision"] == "reject":
             rejected_review_count += 1
         elif event["decision"] == "revoke":
@@ -80,6 +94,11 @@ def render_outputs(iocs, files, data_origin, rejected_records,
         "rejected_review_decisions": rejected_review_count,
         "revoked_review_decisions": revoked_count,
     }
+
+    if data_origin == "live":
+        summary["ineligible_collections"] = ineligible
+        summary["approvals_needing_review"] = needs_review
+        summary["blocklist_expires_at"] = min(deadlines).isoformat() if deadlines else None
 
     files.update({
         "ioc_feed.json": json.dumps(observed, indent=2) + "\n",

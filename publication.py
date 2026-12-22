@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from publication_keys import fingerprint, load_trusted
 import publication_state
+import lifecycle
 
 DOMAIN = b"phishing-intelligence-pipeline/publication/v2\x00"
 BLOCKLIST = "approved_blocklist.txt"
@@ -102,6 +103,9 @@ def _commit(folder, stage, files, mode, key):
         hashes[name] = _hash(data)
     record = dict(version=1, run_id=secrets.token_hex(16), mode=mode,
                   generated_at=datetime.now(timezone.utc).isoformat(), sha256=hashes)
+    if mode == "live" and files[BLOCKLIST]:
+        lifecycle.check_delivery(json.loads(files["threat_summary.json"]),
+                                 datetime.fromisoformat(record["generated_at"]))
     encoded = _seal(record, key)
     _write(stage / MANIFEST, encoded)
     if _read(stage / MANIFEST) != encoded:
@@ -226,6 +230,8 @@ def _verified(folder, mode, max_age_seconds, trusted_key, state, *, consume, boo
             raise ValueError("Replay state requires a signed publication")
 
         def recheck():
+            if consume and mode == "live" and files[BLOCKLIST]:
+                lifecycle.check_delivery(json.loads(files["threat_summary.json"]), stamp)
             _idle(folder)
             if _read(folder / MANIFEST) != raw:
                 raise ValueError("Publication changed while waiting for state")
