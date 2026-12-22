@@ -217,3 +217,30 @@ on its age alone. Stop scheduled writers, confirm no process is using the
 directory and preserve it for diagnosis. Run the pipeline into a fresh
 private directory, verify that set and switch consumers to the verified
 directory. Do not recover by copying a previous manifest onto loose files.
+
+## Live collection and approval expiry
+
+The URLhaus collector includes only rows marked online. An empty online result
+fails collection. A collection timestamp records when the pipeline read the
+source. It cannot prove a recent sighting or that a URL is currently reachable.
+The original date added remains first_seen.
+
+Live collections expire after 24 hours. A missing collection time fails live
+ETL. Expired or future collections remain visible when present in the observed
+feed but leave the candidate queue and blocklist. They cannot be approved.
+Rejection and revocation remain available. The latest signed approval expires
+after 7 days even if the same IOC is collected again. A fresh IOC with an
+expired approval returns to the queue for a new signed decision. Audit
+verification still counts historical decisions. No log entries are rewritten.
+
+The live threat summary reports ineligible_collections, approvals_needing_review
+and blocklist_expires_at. Times use UTC and deadlines are exclusive. The signed
+manifest covers the summary. The first collection or approval expiry among
+included entries invalidates the entire nonempty blocklist. Readers enforce
+this deadline in addition to the manifest age and replay checks. Inspection
+can still read the feed without releasing blocklist bytes.
+
+Regenerate older live outputs before delivery. Nonempty blocklists without
+a deadline are refused. Keep existing consumer state. Refresh before the
+deadline and expire downstream copies independently. This tool cannot withdraw
+bytes already delivered. Keep clocks synchronised.

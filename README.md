@@ -34,7 +34,7 @@ Sample mode uses synthetic reserved domains and is the default:
 python main.py --mode sample
 ```
 
-Live mode retrieves URLhaus CSV data. It now requires an encrypted Ed25519
+Live mode selects URLhaus CSV rows marked online. It now requires an encrypted Ed25519
 publication key and an independently trusted public key. Read the
 [publication migration guide](PUBLICATION.md) before running it. Use a
 dedicated output directory. Failed signing invalidates the previous publication.
@@ -51,7 +51,7 @@ The default output directory is `warehouse/`:
 
 - `ioc_feed.json`: observed, provenance-labelled IOC records.
 - `blocklist_candidates.json`: observed IOCs without a final signed decision, including revoked indicators.
-- `approved_blocklist.txt`: live-source IOCs whose latest valid signed decision is `approve` with a `verified_malicious` verdict. Mutable status fields cannot grant promotion.
+- `approved_blocklist.txt`: live-source IOCs whose latest valid signed decision is `approve` with a `verified_malicious` verdict. Collection age must be under 24 hours and approval age under 7 days. See [expiry rules](PUBLICATION.md#live-collection-and-approval-expiry).
 - `threat_summary.json`: aggregate counts.
 - `rejected_records.json` contains records rejected during validation.
 - `publication.json` binds all five files. Live manifests require a signature. Default samples are unsigned.
@@ -178,7 +178,20 @@ The tool does not upload checkpoints, configure object-lock retention, or indepe
 
 ## Tests and security checks
 
-Run the local test suite:
+With the development dependencies installed in your active environment, run
+the release checks from the repository root.
+
+```bash
+python scripts/validate_release.py
+```
+
+PowerShell users can also run `./scripts/validate-release.ps1`. Both commands
+stop on failure. They check staged and unstaged Git diffs, run pytest and
+Bandit, verify the reviewer log, generate and verify temporary sample outputs,
+and run pip-audit with network access. Stage new files for Git whitespace checks.
+Neither command signs, pushes, merges or changes the live warehouse.
+
+For a quick test run use
 
 ```bash
 pytest -q

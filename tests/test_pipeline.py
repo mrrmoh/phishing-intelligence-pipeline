@@ -115,6 +115,9 @@ def test_mutable_status_fields_never_promote_iocs(tmp_path):
         {"value":"not-approved.test","type":"domain","data_origin":"live","analyst_status":"pending_review","status":"verified_malicious"},
         {"value":"forged-approval.test","type":"domain","data_origin":"live","analyst_status":"approved","status":"verified_malicious"},
     ]
+    from datetime import datetime, timezone
+    for record in records:
+        record["collected_at"] = datetime.now(timezone.utc).isoformat()
     build_outputs(records, tmp_path, "live", signer=Ed25519PrivateKey.generate)
     assert (tmp_path / "approved_blocklist.txt").read_text(encoding="utf-8") == ""
     assert len(json.loads((tmp_path / "blocklist_candidates.json").read_text(encoding="utf-8"))) == 3

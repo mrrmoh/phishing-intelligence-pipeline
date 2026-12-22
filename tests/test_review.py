@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,7 @@ def live_ioc(value="malicious-example.test"):
         "source": {"name": "URLhaus", "url": "https://urlhaus.abuse.ch/"},
         "source_record_id": "feed-123",
         "data_origin": "live",
-        "collected_at": "2026-12-01T00:00:00+00:00",
+        "collected_at": datetime.now(timezone.utc).isoformat(),
         "status": "unverified",
         "analyst_status": "pending_review",
     }

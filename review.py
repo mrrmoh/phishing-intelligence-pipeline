@@ -6,6 +6,7 @@ registered through the repository's normal trusted change-review process.
 from __future__ import annotations
 
 import argparse
+import lifecycle
 from getpass import getpass
 import base64
 import hashlib
@@ -14,7 +15,7 @@ import os
 import re
 from pathlib import Path
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -317,12 +318,15 @@ def append_review_event(
         )
         fingerprint = ioc_fingerprint(ioc)
         sequence = event_count + 1
+        now = lifecycle.utc_now()
+        if decision == "approve" and lifecycle.collection_deadline(ioc, now) is None:
+            raise ReviewError("Approval requires a fresh live collection")
 
         payload = {
             "schema_version": 1,
             "sequence": sequence,
             "previous_hash": previous_hash,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": now.isoformat(),
             "reviewer_id": reviewer_id,
             "key_id": reviewer["key_id"],
             "ioc_fingerprint": fingerprint,
@@ -439,6 +443,9 @@ def main() -> int:
             return 0
         if args.ioc_id not in selected:
             raise ReviewError("Expected stable IOC ID missing from inspected publication")
+        if (args.decision == "approve"
+                and lifecycle.collection_deadline(selected[args.ioc_id], lifecycle.utc_now()) is None):
+            raise ReviewError("Approval requires a fresh live collection")
         passphrase = getpass("Reviewer private-key passphrase: ")
         # Recheck after the interactive delay. Sign only the verified in-memory row.
         selected, digest = _selection(args, pinned)

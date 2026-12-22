@@ -40,7 +40,10 @@ def _normalise_timestamp(value: Any, field: str, *, require_timezone: bool = Fal
         if require_timezone:
             raise ValidationError(f"{field} must include a timezone")
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat()
+    try:
+        return parsed.astimezone(timezone.utc).isoformat()
+    except OverflowError as exc:
+        raise ValidationError(f"{field} outside UTC range") from exc
 
 
 def _normalise_domain(value: str) -> str:
@@ -111,6 +114,8 @@ def _normalise_record(record: dict[str, Any]) -> dict[str, Any]:
         raise ValidationError("data_origin must be 'sample' or 'live'")
 
     first_seen = _normalise_timestamp(record.get("first_seen"), "first_seen")
+    if origin == "live" and not record.get("collected_at"):
+        raise ValidationError("Live records require collected_at")
     collected_at = _normalise_timestamp(
         record.get("collected_at") or _now(), "collected_at", require_timezone=True
     )

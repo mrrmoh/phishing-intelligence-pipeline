@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ def setup_logs(tmp_path, event_count=1):
     log.write_text("", encoding="utf-8")
     ioc = {
         "type": "domain", "value": "example-malware.test", "data_origin": "live",
+        "collected_at": datetime.now(timezone.utc).isoformat(),
         "source": {"name": "test-feed"}, "source_record_id": "test-001",
     }
     for _ in range(event_count):
@@ -102,6 +104,7 @@ def test_checkpoint_allows_valid_appends_after_checkpoint(tmp_path):
     reviewer_private = tmp_path / "reviewer-private.pem"
     ioc = {
         "type": "domain", "value": "second-malware.test", "data_origin": "live",
+        "collected_at": datetime.now(timezone.utc).isoformat(),
         "source": {"name": "test-feed"}, "source_record_id": "test-002",
     }
     append_review_event(
@@ -311,6 +314,7 @@ def test_recovery_requires_checkpoint_covering_last_event(recovery_case, tmp_pat
     log.write_bytes(log.read_bytes() + b"\n")
     append_review_event(
         {"type": "domain", "value": "third.test", "data_origin": "live",
+         "collected_at": datetime.now(timezone.utc).isoformat(),
          "source": {"name": "test-feed"}, "source_record_id": "test-003"},
         decision="approve", verdict="verified_malicious", reviewer_id="reviewer-test",
         private_key_path=tmp_path / "reviewer-private.pem",

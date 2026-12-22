@@ -54,7 +54,7 @@ def parse_urlhaus_csv(content: str, limit: int = 200) -> list[dict[str, Any]]:
             continue
         source_record_id = row[0].strip()
         date_added, url, threat = row[1].strip(), row[2].strip(), row[4].strip()
-        if not url:
+        if not url or row[3].strip().lower() != "online":
             continue
         records.append({
             "type": "url",
@@ -128,7 +128,7 @@ def fetch_live_records(
 
     records = parse_urlhaus_csv(content, limit=limit)
     if not records:
-        raise CollectionError("URLhaus returned no parseable IOC records.")
+        raise CollectionError("URLhaus returned no parseable online IOC records.")
     return records
 
 
