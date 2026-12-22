@@ -83,7 +83,7 @@ def fetch_live_records(
         raise ValueError("max_bytes must be a positive integer")
 
     headers = {
-        "User-Agent": "PhishingIntelligencePipeline/1.0",
+        "User-Agent": "ThreatIntelligencePipeline/1.0",
         "Accept": "text/csv",
     }
     auth_key = os.getenv("URLHAUS_AUTH_KEY")
