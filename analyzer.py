@@ -41,7 +41,7 @@ def render_outputs(iocs, files, data_origin, rejected_records,
     observed = {
         "schema_version": "1.0.0",
         "feed_metadata": {
-            "feed_name": "Phishing Intelligence Pipeline",
+            "feed_name": "Threat Intelligence Pipeline",
             "generated_at": now.isoformat(),
             "data_origin": data_origin,
             "record_count": len(iocs),

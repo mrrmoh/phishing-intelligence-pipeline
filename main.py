@@ -1,4 +1,4 @@
-"""Command-line entry point for the phishing intelligence pipeline."""
+"""Command-line entry point for the threat intelligence pipeline."""
 from __future__ import annotations
 
 import argparse
@@ -38,7 +38,7 @@ def run_pipeline(mode: str, output_dir: Path, *, signer=None) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Collect, validate and analyse phishing IOCs.")
+    parser = argparse.ArgumentParser(description="Collect, validate and analyse threat indicators.")
     parser.add_argument("--mode", choices=("sample", "live"), default="sample",
                         help="sample uses synthetic fixtures; live retrieves URLhaus data.")
     parser.add_argument("--output-dir", type=Path, default=BASE_DIR / "warehouse")

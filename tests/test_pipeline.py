@@ -105,6 +105,7 @@ def test_feed_metadata_and_count(tmp_path):
     build_outputs(records, tmp_path, "sample")
     feed = json.loads((tmp_path / "ioc_feed.json").read_text())
     assert feed["schema_version"] == "1.0.0"
+    assert feed["feed_metadata"]["feed_name"] == "Threat Intelligence Pipeline"
     assert feed["feed_metadata"]["record_count"] == 1
     assert len(feed["iocs"]) == 1
 
